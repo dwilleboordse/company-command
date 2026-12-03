@@ -62,9 +62,12 @@ function MemberPill({ member, color, onRemove }) {
 }
 
 // ── MULTI-SELECT DROPDOWN ────────────────────────────────────
-function MultiSelect({ label, ids, members, onChange, color }) {
+// Teammates from other roles are listed under the role's own people (Jhon, 3 Dec 2026: Gino is a media buyer
+// and the CS for Dymac). Assigning someone this way does not change their position, so workload pages still
+// count them in their own role.
+function MultiSelect({ label, ids, members, others = [], onChange, color }) {
   const [open, setOpen] = useState(false)
-  const selected = ids.map(id => members.find(member => member.id === id) || {
+  const selected = ids.map(id => members.find(member => member.id === id) || others.find(member => member.id === id) || {
     id,
     full_name: `Unavailable teammate · ${id.slice(0, 8)}`,
     unavailable: true,
@@ -99,7 +102,23 @@ function MultiSelect({ label, ids, members, onChange, color }) {
             boxShadow:'var(--shadow-md)',maxHeight:200,overflowY:'auto',padding:6}}>
             {members.length===0
               ? <div style={{padding:'8px 10px',fontSize:12,color:'var(--text-muted)'}}>No {label}s in team</div>
-              : members.map(m=>{
+              : members.map(m=>renderRow(m))}
+            {others.length>0&&(
+              <>
+                <div style={{padding:'8px 10px 4px',fontSize:10,fontFamily:'var(--font-mono)',color:'var(--text-muted)',
+                  textTransform:'uppercase',letterSpacing:1,fontWeight:600,borderTop:'1px solid var(--border)',marginTop:4}}>
+                  Other roles
+                </div>
+                {others.map(m=>renderRow(m, true))}
+              </>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  )
+
+  function renderRow(m, otherRole = false) {
                   const sel=ids.includes(m.id)
                   return (
                     <div key={m.id} onClick={()=>{onChange(sel?ids.filter(x=>x!==m.id):[...ids,m.id])}}
@@ -115,17 +134,12 @@ function MultiSelect({ label, ids, members, onChange, color }) {
                       </div>
                       <div style={{flex:1}}>
                         <div style={{fontSize:12,fontWeight:sel?600:400,color:sel?color:'var(--text-primary)'}}>{m.full_name}</div>
+                        {otherRole&&m.position&&<div style={{fontSize:10,color:'var(--text-muted)'}}>{m.position.replace(/_/g,' ')}</div>}
                       </div>
                       {sel&&<span style={{fontSize:13,color}}>✓</span>}
                     </div>
                   )
-                })
-            }
-          </div>
-        </>
-      )}
-    </div>
-  )
+  }
 }
 
 // ── CLIENT MODAL (Add/Edit) ──────────────────────────────────
@@ -268,6 +282,7 @@ function ClientModal({ client, allMembers, onClose, onSave }) {
   }
 
   const membersFor = (position) => allMembers.filter(m=>getRoleDiscipline(m.position)===position)
+  const othersFor = (position) => allMembers.filter(m=>getRoleDiscipline(m.position)!==position)
 
   return (
     <div className="modal-overlay" onClick={() => !saving && onClose()}>
@@ -331,7 +346,7 @@ function ClientModal({ client, allMembers, onClose, onSave }) {
           <div style={{display:'flex',flexDirection:'column',gap:10,marginTop:4}}>
             {ROLE_GROUPS.map(rg=>(
               <MultiSelect key={rg.key} label={rg.label}
-                ids={form[rg.key]} members={membersFor(rg.position)}
+                ids={form[rg.key]} members={membersFor(rg.position)} others={othersFor(rg.position)}
                 onChange={ids=>setForm({...form,[rg.key]:ids})}
                 color={rg.color}/>
             ))}
