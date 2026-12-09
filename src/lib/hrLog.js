@@ -1,14 +1,15 @@
-// HR Log (CEO and management only): the HR issue log in the CCC from 2027, same fields as the 2026
-// ClickUp form "HR Issue Tracking Log". 2026 stays in ClickUp (Vanessa, 26 Nov 2026: start fresh).
+// HR Log (CEO and management only): the HR issue log in the CCC, same fields as the ClickUp form
+// "HR Issue Tracking Log". Its old entries stay in ClickUp (Vanessa, 26 Nov 2026: start fresh).
 
 import { parseReportingDate } from './reportingPeriods.js'
 
 export const HR_LOG_TABLE = 'hr_log_entries'
 export const HR_STATUSES = ['Open', 'Escalated', 'No Action']
-// Options seen on the ClickUp form. Category, severity and topic stay free text: anything typed once is
+// Category, severity and topic stay free text: anything typed once is
 // offered from then on, so a new option needs no code change.
 export const CATEGORY_OPTIONS = ['Complaint', 'Compliment', 'Leave of Absence']
-export const SEVERITY_OPTIONS = ['Minor']
+// The four levels the HR Log bot in Slack uses.
+export const SEVERITY_OPTIONS = ['Minor', 'Moderate', 'Major', 'Critical']
 
 export const EMPTY_ENTRY = {
   subject: '', team_member: '', what_happened: '', incident_date: '',

@@ -42,13 +42,13 @@ export function AuthProvider({ children }) {
       const name = email ? email.split('@')[0] : 'User'
       const { data: newProfile } = await supabase
         .from('profiles')
-        .upsert({
+        .insert({
           id: userId,
           email: email || '',
           full_name: name,
           role: 'athlete',
           is_active: true,
-        }, { onConflict: 'id' })
+        })
         .select()
         .single()
       const verified = await withVerifiedProfileAccess(newProfile, supabase)

@@ -164,7 +164,7 @@ export default function HRLog() {
   const allowed = canUseHrLog(profile)
   const [data, setData] = useState(null)
   const [loadError, setLoadError] = useState('')
-  const [filters, setFilters] = useState({ search: '', member: '', status: '', category: '', year: String(new Date().getFullYear()) })
+  const [filters, setFilters] = useState({ search: '', member: '', status: '', category: '', year: '' })
   const [editing, setEditing] = useState(null)
   const setFilter = (key, value) => setFilters(current => ({ ...current, [key]: value }))
 
@@ -197,7 +197,7 @@ export default function HRLog() {
     <>
       <div className="page-header">
         <h1 className="page-title">HR Log</h1>
-        <p className="page-subtitle">HR issues, complaints, compliments and leave, from 2027. Only Dennis and management can see this page.</p>
+        <p className="page-subtitle">HR issues, complaints, compliments and leave. Only Dennis and management can see this page.</p>
       </div>
       <div className="page-body">
         {loadError ? (
@@ -278,7 +278,7 @@ export default function HRLog() {
               </div>
             </div>
             <p style={{ fontSize: 10, ...muted, display: 'flex', alignItems: 'center', gap: 5 }}>
-              <FileWarning size={11}/> 2026 and earlier stay in the ClickUp form "HR Issue Tracking Log". Click a row to see or change it.
+              <FileWarning size={11}/> Older entries stay in the ClickUp form "HR Issue Tracking Log". Click a row to see or change it.
             </p>
           </>
         )}

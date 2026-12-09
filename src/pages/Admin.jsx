@@ -16,7 +16,21 @@ const DEPT_LABELS = {
   delivery: 'Delivery', marketing: 'Marketing', operations: 'Operations', management: 'Management', support: 'Support'
 }
 
-function InviteModal({ onClose, onSave }) {
+// The database has the same rules (2026-12-10 lock accounts); this only avoids offering what it will refuse.
+function RoleSelect({ value, onChange, isCEO, isSelf = false }) {
+  const locked = !isCEO || isSelf
+  return (
+    <>
+      <select value={value} onChange={e => onChange(e.target.value)} disabled={locked}>
+        {['athlete', 'management', 'ceo', 'ai_engineer'].map(role => <option key={role} value={role}>{ACCESS_ROLE_LABELS[role]}</option>)}
+      </select>
+      {locked && <p className="text-muted text-sm">{isSelf ? 'You cannot change your own role.' : 'Only the CEO can set this.'}</p>}
+      {!locked && value === 'ai_engineer' && <p className="text-muted text-sm">Full access requires separate provisioning by a trusted system administrator. Selecting the role alone does not grant it.</p>}
+    </>
+  )
+}
+
+function InviteModal({ isCEO, onClose, onSave }) {
   const [form, setForm] = useState({ email: '', full_name: '', role: 'athlete', position: 'creative_strategist', department: 'delivery', password: '' })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -27,9 +41,10 @@ function InviteModal({ onClose, onSave }) {
     setError('')
 
     try {
+      const { data: { session } } = await supabase.auth.getSession()
       const res = await fetch('/api/create-user', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
         body: JSON.stringify({
           email: form.email,
           password: form.password,
@@ -59,7 +74,7 @@ function InviteModal({ onClose, onSave }) {
       <div className="modal" onClick={e => e.stopPropagation()}>
         <h2 className="modal-title">Add Team Member</h2>
         <p className="text-secondary text-sm mb-4">
-          Creates a login for this team member. They use these credentials at the login page. Make sure "Confirm email" is disabled in Supabase Auth settings.
+          Creates a login for this team member. They use these credentials at the login page.
         </p>
         {error && <div className="error-msg">{error}</div>}
         <div className="form-group">
@@ -77,13 +92,7 @@ function InviteModal({ onClose, onSave }) {
         <div className="grid-2">
           <div className="form-group">
             <label>System Role</label>
-            <select value={form.role} onChange={e => setForm({ ...form, role: e.target.value })}>
-              <option value="athlete">Athlete (default)</option>
-              <option value="management">Management</option>
-              <option value="ceo">CEO</option>
-              <option value="ai_engineer">AI Engineer</option>
-            </select>
-            {form.role === 'ai_engineer' && <p className="text-muted text-sm">Full access requires separate provisioning by a trusted system administrator. Selecting the role alone does not grant it.</p>}
+            <RoleSelect value={form.role} onChange={role => setForm({ ...form, role })} isCEO={isCEO} />
           </div>
           <div className="form-group">
             <label>Department</label>
@@ -107,7 +116,7 @@ function InviteModal({ onClose, onSave }) {
   )
 }
 
-function EditProfileModal({ member, onClose, onSave }) {
+function EditProfileModal({ member, isCEO, isSelf, onClose, onSave }) {
   const [form, setForm] = useState({
     full_name: member.full_name || '',
     role: member.role || 'athlete',
@@ -115,17 +124,22 @@ function EditProfileModal({ member, onClose, onSave }) {
     department: member.department || 'delivery',
   })
   const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
 
   async function handleSave() {
     setSaving(true)
-    await supabase.from('profiles').update({ ...form, updated_at: new Date().toISOString() }).eq('id', member.id)
-    onSave(); setSaving(false); onClose()
+    setError('')
+    const { data, error: saveError } = await supabase.from('profiles').update({ ...form, updated_at: new Date().toISOString() }).eq('id', member.id).select('id')
+    setSaving(false)
+    if (saveError || !data?.length) { setError(saveError?.message || 'Nothing was saved. Only the CEO or the AI engineer can edit team members.'); return }
+    onSave(); onClose()
   }
 
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal" onClick={e => e.stopPropagation()}>
         <h2 className="modal-title">Edit {member.full_name}</h2>
+        {error && <div className="error-msg">{error}</div>}
         <div className="form-group">
           <label>Full Name</label>
           <input value={form.full_name} onChange={e => setForm({ ...form, full_name: e.target.value })} />
@@ -133,13 +147,7 @@ function EditProfileModal({ member, onClose, onSave }) {
         <div className="grid-2">
           <div className="form-group">
             <label>System Role</label>
-            <select value={form.role} onChange={e => setForm({ ...form, role: e.target.value })}>
-              <option value="athlete">Athlete</option>
-              <option value="management">Management</option>
-              <option value="ceo">CEO</option>
-              <option value="ai_engineer">AI Engineer</option>
-            </select>
-            {form.role === 'ai_engineer' && <p className="text-muted text-sm">Full access requires separate provisioning by a trusted system administrator. Selecting the role alone does not grant it.</p>}
+            <RoleSelect value={form.role} onChange={role => setForm({ ...form, role })} isCEO={isCEO} isSelf={isSelf} />
           </div>
           <div className="form-group">
             <label>Department</label>
@@ -165,7 +173,7 @@ function EditProfileModal({ member, onClose, onSave }) {
 }
 
 export default function Admin() {
-  const { hasFullAccess, profile } = useAuth()
+  const { hasFullAccess, isCEO, profile } = useAuth()
   const [members, setMembers] = useState([])
   const [loading, setLoading] = useState(true)
   const [showInvite, setShowInvite] = useState(false)
@@ -303,7 +311,7 @@ export default function Admin() {
             <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700, marginBottom: 16 }}>Role Access Matrix</h3>
             {[
               { role: 'CEO', color: 'amber', access: ['Dashboard (all)', 'KPIs (all departments)', 'Milestones (all)', 'Calendar (all team)', 'Meetings (all)', 'CEO Models (private)', 'Admin panel', 'Add/edit KPIs', 'Update any KPI value'] },
-              { role: 'AI Engineer', color: 'blue', access: ['Full Command Center application access once separately authorized', 'Executive models and hiring roadmap', 'All clients, allocations, spend and analytics', 'Team health, survey responses and feedback finalization', 'Private Creative Leadership reviews and coaching', 'Admin panel and all department OKRs', 'Does not grant Supabase, Vercel or infrastructure credentials'] },
+              { role: 'AI Engineer', color: 'blue', access: ['Full Command Center application access once separately authorized', 'Executive models and hiring roadmap', 'All clients, allocations, spend and analytics', 'Team health, survey responses and feedback finalization', 'Private Creative Leadership reviews and coaching', 'Admin panel (names, positions and new athletes; roles are set by the CEO) and all department OKRs', 'Does not grant Supabase, Vercel or infrastructure credentials'] },
               { role: 'Management', color: 'blue', access: ['Dashboard (team view)', 'KPIs (team + management metrics)', 'Milestones (all, can update)', 'Calendar (all team)', 'Meetings (all + recap)', 'Add/edit KPIs', 'Update KPI values'] },
               { role: 'Athlete', color: 'green', access: ['Dashboard (own KPIs + milestones)', 'KPIs (own role only, read)', 'Milestones (own role, can update status)', 'Calendar (own days + week outcomes)', 'Meetings (own prep only)'] },
             ].map(({ role, color, access }) => (
@@ -325,8 +333,8 @@ export default function Admin() {
         )}
       </div>
 
-      {showInvite && <InviteModal onClose={() => setShowInvite(false)} onSave={loadTeam} />}
-      {editMember && <EditProfileModal member={editMember} onClose={() => setEditMember(null)} onSave={loadTeam} />}
+      {showInvite && <InviteModal isCEO={isCEO} onClose={() => setShowInvite(false)} onSave={loadTeam} />}
+      {editMember && <EditProfileModal member={editMember} isCEO={isCEO} isSelf={editMember.id === profile?.id} onClose={() => setEditMember(null)} onSave={loadTeam} />}
     </>
   )
 }
