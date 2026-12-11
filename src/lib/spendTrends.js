@@ -69,7 +69,9 @@ export function spendMonthLabel(month) {
 
 const finiteShare = value => (typeof value === 'number' && Number.isFinite(value) ? value : null)
 
-const oneDecimal = value => Math.round(value * 10) / 10
+// Same rounding as the page's toFixed(1). Math.round(value * 10) / 10 differs
+// on values such as 0.15 or 4.35 (shown as 0.1% and 4.3%, but rounded up).
+const oneDecimal = value => Number(value.toFixed(1))
 
 // Change in DDU share, in percentage points (15.3% vs 13.3% = +2.0 pts).
 // Both shares are rounded to the one decimal the page shows before

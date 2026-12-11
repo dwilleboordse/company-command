@@ -70,6 +70,24 @@ test('share change is in percentage points and never NaN or Infinity', () => {
   assert.equal(formatShareChange(shareChange(0, 0)), '■ 0.0 pts')
   assert.equal(formatShareChange(shareChange(null, 2)), null)
   assert.equal(Object.is(shareChange(5, 5).points, -0), false)
+  assert.equal(Object.is(shareChange(4.04, 4.06).points, -0), false)
+})
+
+test('share change matches the shares as the page shows them (toFixed)', () => {
+  // 4.35 and 0.15 are stored just below the half, so toFixed(1) shows 4.3% and 0.1%.
+  assert.equal((4.35).toFixed(1), '4.3')
+  assert.equal(formatShareChange(shareChange(4.35, 4.25)), '■ 0.0 pts') // 4.3% shown vs 4.3% shown
+  assert.equal(formatShareChange(shareChange(87 / 2000 * 100, 4.3)), '■ 0.0 pts') // 4.35% share
+  assert.equal(formatShareChange(shareChange(3 / 2000 * 100, 0)), '▲ +0.1 pts') // 0.15% shown as 0.1%
+  // Every share a client could have, against every displayed pair, stays in step.
+  for (let ddu = 0; ddu <= 400; ddu += 1) {
+    for (const total of [400, 800, 2000, 8000]) {
+      if (ddu > total) continue
+      const now = ddu / total * 100
+      const shownChange = Number(now.toFixed(1)) - Number((12.3).toFixed(1))
+      assert.equal(shareChange(now, 12.3).points, Number(shownChange.toFixed(1)) || 0)
+    }
+  }
 })
 
 test('weekly trend compares with the previous logged week that has a share', () => {
