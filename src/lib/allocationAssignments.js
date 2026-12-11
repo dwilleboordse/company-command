@@ -2,6 +2,7 @@ import { getClientStrategistIds, parseAssignmentIds } from './clientAssignments.
 
 export const ROLE_ASSIGNMENT_FIELDS = {
   creative_strategist: 'cs_ids', editor: 'editor_ids', designer: 'designer_ids', ugc_manager: 'ugc_ids',
+  media_buyer: 'mb_ids', email_marketer: 'email_ids',
 }
 
 export function planAssignmentChange(client, role, targetId, sourceId, mode = 'share') {

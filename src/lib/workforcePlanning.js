@@ -125,6 +125,9 @@ export function buildRosterAllocations({ clients = [], people = [], monthStart =
         ugc_manager_keys: keysFor(ugcManagerProfileIds, 'ugc_manager'),
         ugc_manager_profile_ids: ugcManagerProfileIds,
         ugc_enabled: ugcManagerProfileIds.length > 0,
+        // Live roster only: month snapshots (buildAllocationSnapshot) do not record these two roles.
+        media_buyer_profile_ids: parseIds(client.mb_ids),
+        email_profile_ids: parseIds(client.email_ids),
         notes: '',
         is_live_roster: true,
       }

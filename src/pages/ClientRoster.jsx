@@ -3,6 +3,8 @@ import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import { guardClientFields } from '../lib/allocationAssignments'
 import { getRoleDiscipline } from '../lib/creativeStrategyRoles'
+import { hasEmailAssignments } from '../lib/teamDistribution'
+import { emptyTeamText, roleGroupsFor, rosterAssignmentPayload } from '../lib/clientRosterRoles'
 import { formatCreatorTarget, packageFormValues, packagePayload, validateClientPackage } from '../lib/clientPackage'
 import { canSetEngagementEnd, engagementDateFormValues, engagementDatesChanged, engagementDatesPayload, validateEngagementDates } from '../lib/clientEngagementDates'
 import ClientPackageFields from '../components/ClientPackageFields'
@@ -22,14 +24,6 @@ function initials(name='') {
 const CHANNELS = ['meta','google','tiktok','snapchat','applovin']
 const CHANNEL_LABELS = {meta:'Meta',google:'Google',tiktok:'TikTok',snapchat:'Snapchat',applovin:'Applovin'}
 const CHANNEL_COLORS = {meta:'#1877f2',google:'#34a853',tiktok:'#010101',snapchat:'#fffc00',applovin:'#e8473f'}
-
-const ROLE_GROUPS = [
-  { key:'cs_ids',       label:'Creative Strategist', position:'creative_strategist', color:'var(--green)' },
-  { key:'mb_ids',       label:'Media Buyer',          position:'media_buyer',         color:'var(--accent)' },
-  { key:'editor_ids',   label:'Editor',               position:'editor',              color:'#8b5cf6' },
-  { key:'designer_ids', label:'Designer',             position:'designer',            color:'#ec4899' },
-  { key:'ugc_ids',      label:'UGC Manager',          position:'ugc_manager',         color:'#f59e0b' },
-]
 
 // ── MEMBER PILL ──────────────────────────────────────────────
 function MemberPill({ member, color, onRemove }) {
@@ -65,7 +59,7 @@ function MemberPill({ member, color, onRemove }) {
 // Teammates from other roles are listed under the role's own people (Jhon, 3 Dec 2026: Gino is a media buyer
 // and the CS for Dymac). Assigning someone this way does not change their position, so workload pages still
 // count them in their own role.
-function MultiSelect({ label, ids, members, others = [], onChange, color }) {
+function MultiSelect({ label, emptyText, ids, members, others = [], onChange, color }) {
   const [open, setOpen] = useState(false)
   const selected = ids.map(id => members.find(member => member.id === id) || others.find(member => member.id === id) || {
     id,
@@ -101,7 +95,7 @@ function MultiSelect({ label, ids, members, others = [], onChange, color }) {
             background:'var(--bg-card)',border:'1px solid var(--border)',borderRadius:'var(--radius-lg)',
             boxShadow:'var(--shadow-md)',maxHeight:200,overflowY:'auto',padding:6}}>
             {members.length===0
-              ? <div style={{padding:'8px 10px',fontSize:12,color:'var(--text-muted)'}}>No {label}s in team</div>
+              ? <div style={{padding:'8px 10px',fontSize:12,color:'var(--text-muted)'}}>{emptyText}</div>
               : members.map(m=>renderRow(m))}
             {others.length>0&&(
               <>
@@ -143,10 +137,10 @@ function MultiSelect({ label, ids, members, others = [], onChange, color }) {
 }
 
 // ── CLIENT MODAL (Add/Edit) ──────────────────────────────────
-function ClientModal({ client, allMembers, onClose, onSave }) {
+function ClientModal({ client, allMembers, roleGroups, onClose, onSave }) {
   const isEdit = !!client
   const blank = {name:'',...packageFormValues(),
-    cs_ids:[],mb_ids:[],editor_ids:[],designer_ids:[],ugc_ids:[],
+    cs_ids:[],mb_ids:[],email_ids:[],editor_ids:[],designer_ids:[],ugc_ids:[],
     channels:{meta:false,google:false,tiktok:false,snapchat:false,applovin:false}}
 
   const [form, setForm] = useState(isEdit ? {
@@ -154,6 +148,7 @@ function ClientModal({ client, allMembers, onClose, onSave }) {
     ...packageFormValues(client),
     cs_ids: parseIds(client.cs_ids),
     mb_ids: parseIds(client.mb_ids),
+    email_ids: parseIds(client.email_ids),
     editor_ids: parseIds(client.editor_ids),
     designer_ids: parseIds(client.designer_ids),
     ugc_ids: parseIds(client.ugc_ids),
@@ -236,11 +231,7 @@ function ClientModal({ client, allMembers, onClose, onSave }) {
     const payload = {
       name: form.name.trim(),
       ...packagePayload(form),
-      cs_ids: form.cs_ids,
-      mb_ids: form.mb_ids,
-      editor_ids: form.editor_ids,
-      designer_ids: form.designer_ids,
-      ugc_ids: form.ugc_ids,
+      ...rosterAssignmentPayload(form, roleGroups),
       assigned_cs_id: form.cs_ids[0]||null,
       channels: form.channels,
     }
@@ -341,11 +332,11 @@ function ClientModal({ client, allMembers, onClose, onSave }) {
         <div className="form-group">
           <label>Team Assignment</label>
           <p style={{fontSize:12,color:'var(--text-secondary)',margin:'4px 0 8px'}}>
-            Select multiple teammates in each role. Creative strategist, editor, designer, and UGC workload is divided equally within that role. Media buyers are not included in workload calculations.
+            Select multiple teammates in each role. Creative strategist, editor, designer, and UGC workload is divided equally within that role. Media buyers and email are counted by client on Team Distribution.
           </p>
           <div style={{display:'flex',flexDirection:'column',gap:10,marginTop:4}}>
-            {ROLE_GROUPS.map(rg=>(
-              <MultiSelect key={rg.key} label={rg.label}
+            {roleGroups.map(rg=>(
+              <MultiSelect key={rg.key} label={rg.label} emptyText={emptyTeamText(rg)}
                 ids={form[rg.key]} members={membersFor(rg.position)} others={othersFor(rg.position)}
                 onChange={ids=>setForm({...form,[rg.key]:ids})}
                 color={rg.color}/>
@@ -366,7 +357,7 @@ function ClientModal({ client, allMembers, onClose, onSave }) {
 }
 
 // ── CARD VIEW ────────────────────────────────────────────────
-function ClientCard({ client, allMembers, onEdit, onArchive }) {
+function ClientCard({ client, allMembers, roleGroups, onEdit, onArchive }) {
   const channels = client.channels||{}
   const creatives = client.creatives||{}
   const activeChannels = CHANNELS.filter(ch=>channels[ch])
@@ -468,7 +459,7 @@ function ClientCard({ client, allMembers, onEdit, onArchive }) {
 
       {/* Team */}
       <div style={{padding:'10px 16px',flex:1,display:'flex',flexDirection:'column',gap:8}}>
-        {ROLE_GROUPS.map(rg=>{
+        {roleGroups.map(rg=>{
           const ids = parseIds(client[rg.key])
           const members = ids.map(id=>allMembers.find(m=>m.id===id)).filter(Boolean)
           if (!members.length) return null
@@ -482,7 +473,7 @@ function ClientCard({ client, allMembers, onEdit, onArchive }) {
             </div>
           )
         })}
-        {ROLE_GROUPS.every(rg=>parseIds(client[rg.key]).length===0)&&(
+        {roleGroups.every(rg=>parseIds(client[rg.key]).length===0)&&(
           <div style={{fontSize:11,color:'var(--text-muted)',fontStyle:'italic'}}>No team assigned yet</div>
         )}
       </div>
@@ -491,7 +482,7 @@ function ClientCard({ client, allMembers, onEdit, onArchive }) {
 }
 
 // ── TABLE ROW ────────────────────────────────────────────────
-function ClientTableRow({ client, allMembers, onEdit, onArchive }) {
+function ClientTableRow({ client, allMembers, roleGroups, onEdit, onArchive }) {
   const channels = client.channels||{}
   const creatives = client.creatives||{}
   const activeChannels = CHANNELS.filter(ch=>channels[ch])
@@ -531,7 +522,7 @@ function ClientTableRow({ client, allMembers, onEdit, onArchive }) {
         <div>Seeding: {formatCreatorTarget(client.seeding_creators_per_month)}</div>
         <div>Tribe: {formatCreatorTarget(client.tribe_creators_per_month)}</div>
       </td>
-      {ROLE_GROUPS.map(rg=>{
+      {roleGroups.map(rg=>{
         const ids = parseIds(client[rg.key])
         const members = ids.map(id=>allMembers.find(m=>m.id===id)).filter(Boolean)
         return (
@@ -610,10 +601,11 @@ export default function ClientRoster() {
     </div>
   )
 
+  const roleGroups = roleGroupsFor(hasEmailAssignments(clients))
   const activeClients = clients.filter(c=>!c.is_archived)
   const archivedClients = clients.filter(c=>c.is_archived)
   const filtered = activeClients.filter(c=>!search||c.name.toLowerCase().includes(search.toLowerCase()))
-  const unassigned = filtered.filter(c=>ROLE_GROUPS.every(rg=>parseIds(c[rg.key]).length===0))
+  const unassigned = filtered.filter(c=>roleGroups.every(rg=>parseIds(c[rg.key]).length===0))
 
   return (
     <>
@@ -633,7 +625,7 @@ export default function ClientRoster() {
         {/* Stats */}
         <div className="stat-row">
           <div className="stat-box"><div className="stat-box-label">Active Clients</div><div className="stat-box-value">{activeClients.length}</div></div>
-          <div className="stat-box"><div className="stat-box-label">Fully Assigned</div><div className="stat-box-value text-green">{activeClients.filter(c=>ROLE_GROUPS.some(rg=>parseIds(c[rg.key]).length>0)).length}</div></div>
+          <div className="stat-box"><div className="stat-box-label">Fully Assigned</div><div className="stat-box-value text-green">{activeClients.filter(c=>roleGroups.some(rg=>parseIds(c[rg.key]).length>0)).length}</div></div>
           <div className="stat-box"><div className="stat-box-label">Unassigned</div><div className="stat-box-value text-red">{unassigned.length}</div></div>
           <div className="stat-box"><div className="stat-box-label">Archived</div><div className="stat-box-value text-muted">{archivedClients.length}</div></div>
         </div>
@@ -710,7 +702,7 @@ export default function ClientRoster() {
         ) : view==='card' ? (
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(300px,1fr))',gap:16}}>
             {filtered.map(c=>(
-              <ClientCard key={c.id} client={c} allMembers={allMembers}
+              <ClientCard key={c.id} client={c} allMembers={allMembers} roleGroups={roleGroups}
                 onEdit={setEditClient} onArchive={archiveClient}/>
             ))}
           </div>
@@ -724,13 +716,13 @@ export default function ClientRoster() {
                     <th>Channels</th>
                     <th>Monthly Ads</th>
                     <th>Creators to source / month</th>
-                    {ROLE_GROUPS.map(rg=><th key={rg.key} style={{color:rg.color}}>{rg.label}</th>)}
+                    {roleGroups.map(rg=><th key={rg.key} style={{color:rg.color}}>{rg.label}</th>)}
                     <th></th>
                   </tr>
                 </thead>
                 <tbody>
                   {filtered.map(c=>(
-                    <ClientTableRow key={c.id} client={c} allMembers={allMembers}
+                    <ClientTableRow key={c.id} client={c} allMembers={allMembers} roleGroups={roleGroups}
                       onEdit={setEditClient} onArchive={archiveClient}/>
                   ))}
                 </tbody>
@@ -742,8 +734,8 @@ export default function ClientRoster() {
 
       </div>
 
-      {showAdd&&<ClientModal allMembers={allMembers} onClose={()=>setShowAdd(false)} onSave={load}/>}
-      {editClient&&<ClientModal client={editClient} allMembers={allMembers} onClose={()=>setEditClient(null)} onSave={load}/>}
+      {showAdd&&<ClientModal allMembers={allMembers} roleGroups={roleGroups} onClose={()=>setShowAdd(false)} onSave={load}/>}
+      {editClient&&<ClientModal client={editClient} allMembers={allMembers} roleGroups={roleGroups} onClose={()=>setEditClient(null)} onSave={load}/>}
     </>
   )
 }

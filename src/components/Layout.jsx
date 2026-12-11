@@ -6,6 +6,7 @@ import { useTheme } from '../contexts/ThemeContext'
 import HundredDayPlanReminder from './HundredDayPlanReminder'
 import { canUseCreativeLeadership } from '../lib/creativeLeadership'
 import { ACCESS_ROLE_LABELS } from '../lib/roleAccess'
+import { TEAM_DISTRIBUTION_PATH, TEAM_DISTRIBUTION_TITLE } from '../lib/teamDistribution'
 import { LayoutDashboard, Target, LogOut, Settings, TrendingUp, TrendingDown, Users, DollarSign, Menu, X, FileText, Trophy, Heart, UserCheck, Sun, Moon, ClipboardList, BarChart3, Compass, ShieldCheck, Network, BriefcaseBusiness, Sprout, Repeat, ExternalLink, UserMinus, ShieldAlert } from 'lucide-react'
 
 // Revision tracker (editor/designer revisions per task) runs as its own app on Vercel and asks for its own access key.
@@ -79,7 +80,7 @@ export default function Layout() {
             <>
               <p className="nav-section-label">Clients</p>
               <NavLink to="/client-roster" className={nl}><Users size={16}/> Client Roster</NavLink>
-              {(hasFullAccess || isOps) && <NavLink to="/design-cs" className={nl}><Network size={16}/> Design &amp; CS</NavLink>}
+              {(hasFullAccess || isOps) && <NavLink to={TEAM_DISTRIBUTION_PATH} className={nl}><Network size={16}/> {TEAM_DISTRIBUTION_TITLE}</NavLink>}
               <NavLink to="/clients" className={nl}><Heart size={16}/> Client Health</NavLink>
               <p className="nav-section-label">Team</p>
               <NavLink to="/team-health" className={nl}><UserCheck size={16}/> Team Health</NavLink>
