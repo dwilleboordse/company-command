@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { guardClientFields } from '../lib/allocationAssignments'
 import { getRoleDiscipline } from '../lib/creativeStrategyRoles'
 import { hasEmailAssignments } from '../lib/teamDistribution'
+import { emptyTeamText, roleGroupsFor, rosterAssignmentPayload } from '../lib/clientRosterRoles'
 import { formatCreatorTarget, packageFormValues, packagePayload, validateClientPackage } from '../lib/clientPackage'
 import { canSetEngagementEnd, engagementDateFormValues, engagementDatesChanged, engagementDatesPayload, validateEngagementDates } from '../lib/clientEngagementDates'
 import ClientPackageFields from '../components/ClientPackageFields'
@@ -23,21 +24,6 @@ function initials(name='') {
 const CHANNELS = ['meta','google','tiktok','snapchat','applovin']
 const CHANNEL_LABELS = {meta:'Meta',google:'Google',tiktok:'TikTok',snapchat:'Snapchat',applovin:'Applovin'}
 const CHANNEL_COLORS = {meta:'#1877f2',google:'#34a853',tiktok:'#010101',snapchat:'#fffc00',applovin:'#e8473f'}
-
-const ROLE_GROUPS = [
-  { key:'cs_ids',       label:'Creative Strategist', position:'creative_strategist', color:'var(--green)' },
-  { key:'mb_ids',       label:'Media Buyer',          position:'media_buyer',         color:'var(--accent)' },
-  { key:'email_ids',    label:'Email',                position:'email_marketer',      color:'#0ea5e9' },
-  { key:'editor_ids',   label:'Editor',               position:'editor',              color:'#8b5cf6' },
-  { key:'designer_ids', label:'Designer',             position:'designer',            color:'#ec4899' },
-  { key:'ugc_ids',      label:'UGC Manager',          position:'ugc_manager',         color:'#f59e0b' },
-]
-
-// clients.email_ids comes with 20261212110000_clients_email_ids.sql. Until it runs, the Email picker stays
-// hidden and is never written, so saving a client keeps working.
-function roleGroupsFor(emailReady) {
-  return emailReady ? ROLE_GROUPS : ROLE_GROUPS.filter(rg => rg.key !== 'email_ids')
-}
 
 // ── MEMBER PILL ──────────────────────────────────────────────
 function MemberPill({ member, color, onRemove }) {
@@ -73,7 +59,7 @@ function MemberPill({ member, color, onRemove }) {
 // Teammates from other roles are listed under the role's own people (Jhon, 3 Dec 2026: Gino is a media buyer
 // and the CS for Dymac). Assigning someone this way does not change their position, so workload pages still
 // count them in their own role.
-function MultiSelect({ label, ids, members, others = [], onChange, color }) {
+function MultiSelect({ label, emptyText, ids, members, others = [], onChange, color }) {
   const [open, setOpen] = useState(false)
   const selected = ids.map(id => members.find(member => member.id === id) || others.find(member => member.id === id) || {
     id,
@@ -109,7 +95,7 @@ function MultiSelect({ label, ids, members, others = [], onChange, color }) {
             background:'var(--bg-card)',border:'1px solid var(--border)',borderRadius:'var(--radius-lg)',
             boxShadow:'var(--shadow-md)',maxHeight:200,overflowY:'auto',padding:6}}>
             {members.length===0
-              ? <div style={{padding:'8px 10px',fontSize:12,color:'var(--text-muted)'}}>No {label}s in team</div>
+              ? <div style={{padding:'8px 10px',fontSize:12,color:'var(--text-muted)'}}>{emptyText}</div>
               : members.map(m=>renderRow(m))}
             {others.length>0&&(
               <>
@@ -245,12 +231,7 @@ function ClientModal({ client, allMembers, roleGroups, onClose, onSave }) {
     const payload = {
       name: form.name.trim(),
       ...packagePayload(form),
-      cs_ids: form.cs_ids,
-      mb_ids: form.mb_ids,
-      ...(roleGroups.some(rg => rg.key === 'email_ids') ? { email_ids: form.email_ids } : {}),
-      editor_ids: form.editor_ids,
-      designer_ids: form.designer_ids,
-      ugc_ids: form.ugc_ids,
+      ...rosterAssignmentPayload(form, roleGroups),
       assigned_cs_id: form.cs_ids[0]||null,
       channels: form.channels,
     }
@@ -355,7 +336,7 @@ function ClientModal({ client, allMembers, roleGroups, onClose, onSave }) {
           </p>
           <div style={{display:'flex',flexDirection:'column',gap:10,marginTop:4}}>
             {roleGroups.map(rg=>(
-              <MultiSelect key={rg.key} label={rg.label}
+              <MultiSelect key={rg.key} label={rg.label} emptyText={emptyTeamText(rg)}
                 ids={form[rg.key]} members={membersFor(rg.position)} others={othersFor(rg.position)}
                 onChange={ids=>setForm({...form,[rg.key]:ids})}
                 color={rg.color}/>
