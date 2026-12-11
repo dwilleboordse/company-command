@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowDownAZ, ArrowUp, ChevronDown, ChevronUp, ExternalLink, FileWarning, Lock, Minus, Pencil, Plus, Search, Tags, Trash2 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/reportingData'
 import {
   HR_LOG_TABLE, HR_STATUSES, HR_TOPICS_TABLE, MONTH_NAMES,
-  boardMonth, categoryKey, categoryOptions, entryDay, entryForm, entryPayload, filterEntries, listedName, memberOptions,
+  boardMonth, categoryKey, categoryOptions, currentStaffNames, entryDay, entryForm, entryPayload, filterEntries, listedName, memberOptions,
   monthTrend, monthlyCounts, moveTopic, optionList, parseTopicLines, previousMonth, severityOptions, sortTopics,
-  sortTopicsAlphabetically, topicOptions, trendIsGood, trendText, validateEntry, validateTopicName, withCategory, yearOptions,
+  localDay, sortTopicsAlphabetically, topicOptions, trendIsGood, trendText, validateEntry, validateTopicName, withCategory, yearOptions,
 } from '../lib/hrLog'
 
 const STATUS_BADGE = { Open: 'amber', Escalated: 'red', 'No Action': 'gray' }
@@ -42,7 +42,7 @@ async function loadHrLog() {
   if (entries.error) throw new Error(entries.error.code === 'PGRST205' || entries.error.code === '42P01'
     ? 'The HR log table has not been added to the database yet.' : entries.error.message)
   // The team list only suggests names; if it cannot load, names can still be typed.
-  const names = (staff.data || []).filter(row => !row.end_date).map(row => row.full_name)
+  const names = currentStaffNames(staff.data)
   return {
     entries: entries.data || [],
     names,
@@ -57,12 +57,13 @@ function CategoryChip({ category }) {
   return <span className={`badge ${CATEGORY_BADGE[categoryKey(category)] || 'gray'}`}>{categoryKey(category) || category}</span>
 }
 
-function Field({ label, required, hint, extra, children }) {
+// `htmlFor` ties the label to its control so screen readers name it; `extra` (a link) sits beside the label, not in it.
+function Field({ label, htmlFor, required, hint, extra, children }) {
   return (
     <div className="form-group">
-      <label style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-        <span>{label}{required && <span style={{ color: 'var(--red)' }}> *</span>}</span>{extra}
-      </label>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+        <label htmlFor={htmlFor}>{label}{required && <span style={{ color: 'var(--red)' }}> *</span>}</label>{extra}
+      </div>
       {children}
       {hint && <p style={{ fontSize: 10, ...muted, marginTop: 4 }}>{hint}</p>}
     </div>
@@ -78,12 +79,61 @@ function OpenLink({ href, label }) {
   )
 }
 
+// Escape closes, focus moves into the dialog and back to where it was, Tab stays inside.
+function useDialog(onClose, busy) {
+  const dialogRef = useRef(null)
+  const current = useRef({ onClose, busy })
+  useEffect(() => { current.current = { onClose, busy } }, [onClose, busy])
+  useEffect(() => {
+    const previousFocus = document.activeElement
+    const dialog = dialogRef.current
+    if (!dialog) return undefined
+    const focusable = () => [...dialog.querySelectorAll('button, input, select, textarea, a[href]')]
+      .filter(element => !element.matches(':disabled') && element.getClientRects().length > 0)
+    ;(focusable()[0] || dialog).focus()
+    function handleKey(event) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        if (!current.current.busy) current.current.onClose()
+      }
+      if (event.key !== 'Tab') return
+      const elements = focusable()
+      if (!elements.length) { event.preventDefault(); return }
+      const first = elements[0], last = elements[elements.length - 1]
+      if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) { event.preventDefault(); last.focus() }
+      else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) { event.preventDefault(); first.focus() }
+    }
+    document.addEventListener('keydown', handleKey)
+    return () => {
+      document.removeEventListener('keydown', handleKey)
+      if (previousFocus?.isConnected && typeof previousFocus.focus === 'function') previousFocus.focus()
+    }
+  }, [])
+  return dialogRef
+}
+
+// A save refused because the database has no message_link column yet (the HR Log v2 SQL not run).
+function saveProblem(error) {
+  return error?.code === 'PGRST204' && /message_link/.test(error.message || '')
+    ? 'The forwarded message link can be saved once the HR Log v2 database update has run. Clear that field to save the rest.'
+    : error?.message
+}
+
+// Database refusals on the topic list, worded for the page: a name another tab just added, or an account that may not write.
+function topicProblem(error, fallback) {
+  if (error?.code === '23505') return 'That topic is already on the list (maybe in other capitals). Reload to see it.'
+  if (error?.code === '42501') return 'Only an active CEO or management account can change the topic list.'
+  return error?.message || fallback
+}
+
 function EntryModal({ entry, names, topics, onClose, onSaved }) {
   const isNew = !entry?.id
   const [form, setForm] = useState(() => entryForm(entry))
   const [showForwarded, setShowForwarded] = useState(() => Boolean(entry?.message_link))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const dialogRef = useDialog(onClose, saving)
+  const id = useId()
   const set = (key, value) => setForm(current => ({ ...current, [key]: value }))
   const topicList = topicOptions(topics, form.topic_category)
 
@@ -92,13 +142,13 @@ function EntryModal({ entry, names, topics, onClose, onSaved }) {
     if (problem) { setError(problem); return }
     setSaving(true)
     setError('')
-    const payload = entryPayload(form)
+    const payload = entryPayload(form, entry)
     const query = isNew
       ? supabase.from(HR_LOG_TABLE).insert(payload).select('id')
       : supabase.from(HR_LOG_TABLE).update(payload).eq('id', entry.id).select('id')
     const { data, error: saveError } = await query
     if (saveError || !data?.length) {
-      setError(saveError?.message || 'Nothing was saved. Only an active CEO or management account can write to the HR log.')
+      setError(saveProblem(saveError) || 'Nothing was saved. Only an active CEO or management account can write to the HR log.')
       setSaving(false)
       return
     }
@@ -117,64 +167,65 @@ function EntryModal({ entry, names, topics, onClose, onSaved }) {
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal" style={{ maxWidth: 680 }} onClick={event => event.stopPropagation()}>
+      <div className="modal" style={{ maxWidth: 680 }} onClick={event => event.stopPropagation()}
+        ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} tabIndex={-1}>
         <div style={{ marginBottom: 18 }}>
-          <h2 className="modal-title" style={{ marginBottom: 3 }}>{isNew ? 'Log an HR issue' : entry.subject}</h2>
+          <h2 id={`${id}-title`} className="modal-title" style={{ marginBottom: 3 }}>{isNew ? 'Log an HR issue' : entry.subject}</h2>
           <p style={{ fontSize: 11, ...muted, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <CategoryChip category={form.category}/>
             {form.severity && <span>{form.severity}</span>}
             <span>{isNew ? 'Same fields as the ClickUp form. Only Dennis and management can see this.'
-              : `Logged ${fmtDay(String(entry.created_at).slice(0, 10))}${entry.updated_at && entry.updated_at !== entry.created_at ? ` · last changed ${fmtDay(String(entry.updated_at).slice(0, 10))}` : ''}`}</span>
+              : `Logged ${fmtDay(localDay(entry.created_at))}${entry.updated_at && entry.updated_at !== entry.created_at ? ` · last changed ${fmtDay(localDay(entry.updated_at))}` : ''}`}</span>
           </p>
         </div>
 
         <datalist id="hr-names">{names.map(name => <option key={name} value={name}/>)}</datalist>
 
-        <Field label="Subject" required>
-          <input value={form.subject} onChange={event => set('subject', event.target.value)} maxLength={200}/>
+        <Field label="Subject" htmlFor={`${id}-subject`} required>
+          <input id={`${id}-subject`} value={form.subject} onChange={event => set('subject', event.target.value)} maxLength={200}/>
         </Field>
-        <Field label="This log is about which team member?" required hint="Pick a name or type one.">
-          <input value={form.team_member} onChange={event => set('team_member', event.target.value)} list="hr-names" maxLength={120} autoComplete="off"/>
+        <Field label="This log is about which team member?" htmlFor={`${id}-member`} required hint="Pick a name or type one.">
+          <input id={`${id}-member`} value={form.team_member} onChange={event => set('team_member', event.target.value)} list="hr-names" maxLength={120} autoComplete="off"/>
         </Field>
-        <Field label="Tell us what happened" required>
-          <textarea value={form.what_happened} onChange={event => set('what_happened', event.target.value)} rows={5} maxLength={5000}/>
+        <Field label="Tell us what happened" htmlFor={`${id}-what`} required>
+          <textarea id={`${id}-what`} value={form.what_happened} onChange={event => set('what_happened', event.target.value)} rows={5} maxLength={5000}/>
         </Field>
 
         <div className="grid-2">
-          <Field label="Incident date">
-            <input type="date" value={form.incident_date} onChange={event => set('incident_date', event.target.value)}/>
+          <Field label="Incident date" htmlFor={`${id}-date`}>
+            <input id={`${id}-date`} type="date" value={form.incident_date} onChange={event => set('incident_date', event.target.value)}/>
           </Field>
-          <Field label="Status">
-            <select value={form.status} onChange={event => set('status', event.target.value)}>
+          <Field label="Status" htmlFor={`${id}-status`}>
+            <select id={`${id}-status`} value={form.status} onChange={event => set('status', event.target.value)}>
               {HR_STATUSES.map(status => <option key={status} value={status}>{status}</option>)}
             </select>
           </Field>
-          <Field label="Category" required>
-            <select value={form.category} onChange={event => { const value = event.target.value; setForm(current => withCategory(current, value)) }}>
+          <Field label="Category" htmlFor={`${id}-category`} required>
+            <select id={`${id}-category`} value={form.category} onChange={event => { const value = event.target.value; setForm(current => withCategory(current, value)) }}>
               {categoryOptions(form.category).map(value => <option key={value} value={value}>{value}</option>)}
             </select>
           </Field>
-          <Field label="Severity level" required>
-            <select value={form.severity} onChange={event => set('severity', event.target.value)}>
+          <Field label="Severity level" htmlFor={`${id}-severity`} required>
+            <select id={`${id}-severity`} value={form.severity} onChange={event => set('severity', event.target.value)}>
               {!form.severity && <option value="">Pick one</option>}
               {severityOptions(form.category, form.severity).map(value => <option key={value} value={value}>{value}</option>)}
             </select>
           </Field>
-          <Field label="Topic category" hint={topics.length ? undefined : 'No topics yet. Add them with "Topics" on the HR Log page.'}>
-            <select value={form.topic_category} onChange={event => set('topic_category', event.target.value)}>
+          <Field label="Topic category" htmlFor={`${id}-topic`} hint={topics.length ? undefined : 'No topics yet. Add them with "Topics" on the HR Log page.'}>
+            <select id={`${id}-topic`} value={form.topic_category} onChange={event => set('topic_category', event.target.value)}>
               <option value="">No topic</option>
               {topicList.map(value => <option key={value} value={value}>{value}</option>)}
             </select>
           </Field>
           <div/>
-          <Field label="Complaint in Slack" hint="The message the issue is about. For a reply in a thread, the thread's first message."
+          <Field label="Complaint in Slack" htmlFor={`${id}-slack`} hint="The message the issue is about. For a reply in a thread, the thread's first message."
             extra={<OpenLink href={form.slack_link} label="Open"/>}>
-            <input value={form.slack_link} onChange={event => set('slack_link', event.target.value)} placeholder="https://…slack.com/archives/…" maxLength={500}/>
+            <input id={`${id}-slack`} value={form.slack_link} onChange={event => set('slack_link', event.target.value)} placeholder="https://…slack.com/archives/…" maxLength={500}/>
           </Field>
           {showForwarded ? (
-            <Field label="Forwarded message" hint="The message forwarded to the HR log, when it is not the complaint itself."
+            <Field label="Forwarded message" htmlFor={`${id}-message`} hint="The message forwarded to the HR log, when it is not the complaint itself."
               extra={<OpenLink href={form.message_link} label="Open"/>}>
-              <input value={form.message_link} onChange={event => set('message_link', event.target.value)} placeholder="https://…slack.com/archives/…" maxLength={500}/>
+              <input id={`${id}-message`} value={form.message_link} onChange={event => set('message_link', event.target.value)} placeholder="https://…slack.com/archives/…" maxLength={500}/>
             </Field>
           ) : (
             <div className="form-group" style={{ display: 'flex', alignItems: 'flex-end' }}>
@@ -198,8 +249,8 @@ function EntryModal({ entry, names, topics, onClose, onSaved }) {
           </Field>
         </div>
 
-        <Field label="Agreements with the team member">
-          <textarea value={form.agreements} onChange={event => set('agreements', event.target.value)} rows={2} maxLength={2000}/>
+        <Field label="Agreements with the team member" htmlFor={`${id}-agreements`}>
+          <textarea id={`${id}-agreements`} value={form.agreements} onChange={event => set('agreements', event.target.value)} rows={2} maxLength={2000}/>
         </Field>
 
         {error && <p style={{ color: 'var(--red)', fontSize: 12, marginBottom: 10 }}>{error}</p>}
@@ -222,6 +273,8 @@ function TopicsModal({ topics, loadError, onClose, onChanged }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
+  const dialogRef = useDialog(onClose, busy)
+  const id = useId()
 
   async function run(work) {
     setBusy(true)
@@ -240,24 +293,24 @@ function TopicsModal({ topics, loadError, onClose, onChanged }) {
   const saveOrder = changed => run(async () => {
     const results = await Promise.all(changed.map(topic => supabase.from(HR_TOPICS_TABLE).update({ sort_order: topic.sort_order }).eq('name', topic.name).select('name')))
     const failed = results.find(result => result.error || !result.data?.length)
-    return failed ? (failed.error?.message || 'The new order was not saved.') : ''
+    return failed ? topicProblem(failed.error, 'The new order was not saved. Only an active CEO or management account can change the topic list.') : ''
   })
 
   const addTopics = () => run(async () => {
     const { add, skipped } = parseTopicLines(text, topics)
     if (!add.length) return skipped.length ? `Already on the list: ${skipped.join(', ')}.` : 'Type a topic name.'
     const { data, error: insertError } = await supabase.from(HR_TOPICS_TABLE).insert(add).select('name')
-    if (insertError || !data?.length) return insertError?.message || 'Nothing was added.'
+    if (insertError || !data?.length) return topicProblem(insertError, 'Nothing was added.')
     setText('')
     setNote(`Added ${data.length}.${skipped.length ? ` Already on the list: ${skipped.join(', ')}.` : ''}`)
     return ''
   })
 
-  const rename = () => run(async () => {
+  const rename = () => !busy && run(async () => {
     const problem = validateTopicName(renaming.value, topics, renaming.name)
     if (problem) return problem
     const { data, error: updateError } = await supabase.from(HR_TOPICS_TABLE).update({ name: renaming.value.trim() }).eq('name', renaming.name).select('name')
-    if (updateError || !data?.length) return updateError?.message || 'The topic was not renamed.'
+    if (updateError || !data?.length) return topicProblem(updateError, 'The topic was not renamed. Only an active CEO or management account can change the topic list.')
     setRenaming(null)
     return ''
   })
@@ -266,14 +319,15 @@ function TopicsModal({ topics, loadError, onClose, onChanged }) {
     if (!window.confirm(`Remove "${name}" from the topic list? Entries that already use it keep it.`)) return
     run(async () => {
       const { data, error: deleteError } = await supabase.from(HR_TOPICS_TABLE).delete().eq('name', name).select('name')
-      return deleteError || !data?.length ? (deleteError?.message || 'Nothing was removed.') : ''
+      return deleteError || !data?.length ? topicProblem(deleteError, 'Nothing was removed. Only an active CEO or management account can change the topic list.') : ''
     })
   }
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal" style={{ maxWidth: 520 }} onClick={event => event.stopPropagation()}>
-        <h2 className="modal-title" style={{ marginBottom: 3 }}>Topics</h2>
+      <div className="modal" style={{ maxWidth: 520 }} onClick={event => event.stopPropagation()}
+        ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} tabIndex={-1}>
+        <h2 id={`${id}-title`} className="modal-title" style={{ marginBottom: 3 }}>Topics</h2>
         <p style={{ fontSize: 11, ...muted, marginBottom: 14 }}>
           The topic category options for each entry, in this order. The Slack bot picks from the same list.
           Renaming or removing a topic leaves entries that already use it as they are.
@@ -289,7 +343,8 @@ function TopicsModal({ topics, loadError, onClose, onChanged }) {
                     {renaming?.name === topic.name ? (
                       <>
                         <input value={renaming.value} onChange={event => setRenaming({ ...renaming, value: event.target.value })} maxLength={80} autoFocus
-                          onKeyDown={event => { if (event.key === 'Enter') rename(); if (event.key === 'Escape') setRenaming(null) }} style={{ flex: 1, fontSize: 12 }}/>
+                          aria-label={`New name for ${topic.name}`}
+                          onKeyDown={event => { if (event.key === 'Enter') rename(); if (event.key === 'Escape') { event.stopPropagation(); setRenaming(null) } }} style={{ flex: 1, fontSize: 12 }}/>
                         <button className="btn btn-primary btn-sm" disabled={busy} onClick={rename}>Save</button>
                         <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setRenaming(null)}>Cancel</button>
                       </>
@@ -310,8 +365,8 @@ function TopicsModal({ topics, loadError, onClose, onChanged }) {
                 ))}
               </div>
             )}
-            <Field label="Add topics" hint="One per line. Names already on the list are skipped.">
-              <textarea value={text} onChange={event => setText(event.target.value)} rows={3} placeholder="One topic per line"/>
+            <Field label="Add topics" htmlFor={`${id}-add`} hint="One per line. Names already on the list are skipped.">
+              <textarea id={`${id}-add`} value={text} onChange={event => setText(event.target.value)} rows={3} placeholder="One topic per line"/>
             </Field>
           </>
         )}

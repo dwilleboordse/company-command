@@ -13,12 +13,14 @@ comment on column public.hr_log_entries.message_link is
   'The forwarded message, when it differs from slack_link (a reply inside a thread). Null otherwise.';
 
 -- Entries saved before this change: a reply link (…/p<ts>?thread_ts=<parent>&cid=…) becomes the parent link.
+-- A link to the thread's first message itself (p<ts> equal to thread_ts) is already the complaint and stays as it is.
 update public.hr_log_entries
 set message_link = slack_link,
     slack_link = substring(slack_link from '^(https://[^/]+/archives/[A-Z0-9]+)/')
       || '/p' || replace(substring(slack_link from '[?&]thread_ts=([0-9]+\.[0-9]+)'), '.', '')
 where message_link is null
-  and slack_link ~ '^https://[^/]+/archives/[A-Z0-9]+/p[0-9]+\?(.*&)?thread_ts=[0-9]+\.[0-9]+';
+  and slack_link ~ '^https://[^/]+/archives/[A-Z0-9]+/p[0-9]+\?(.*&)?thread_ts=[0-9]+\.[0-9]+'
+  and substring(slack_link from '/p([0-9]+)\?') <> replace(substring(slack_link from '[?&]thread_ts=([0-9]+\.[0-9]+)'), '.', '');
 
 create table public.hr_log_topics (
   name text primary key check (char_length(btrim(name)) between 1 and 80 and name = btrim(name)),

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  EMPTY_ENTRY, boardMonth, categoryKey, categoryOptions, entryDay, entryForm, entryPayload, filterEntries, listedName, memberOptions,
+  EMPTY_ENTRY, boardMonth, categoryKey, categoryOptions, currentStaffNames, entryDay, entryForm, entryPayload, filterEntries, listedName, memberOptions,
   monthTrend, monthlyCounts, moveTopic, optionList, parseTopicLines, severityOptions, sortTopicsAlphabetically, topicOptions,
-  trendIsGood, trendText, validateEntry, validateTopicName, withCategory, yearOptions, yearsOf,
+  localDay, trendIsGood, trendText, validateEntry, validateTopicName, withCategory, yearOptions, yearsOf,
 } from './hrLog.js'
 
 // Made-up people and events only: this repository is public.
@@ -43,7 +43,8 @@ test('the saved row is trimmed, empty optional fields are null, and unticked det
   assert.equal(payload.incident_date, null)
   const ticked = entryPayload({ ...filled, follow_up: true, follow_up_date: '2027-01-10', consequences: true, what_consequences: ' Written warning ' })
   assert.deepEqual([ticked.follow_up, ticked.follow_up_date, ticked.consequences, ticked.what_consequences], [true, '2027-01-10', true, 'Written warning'])
-  assert.deepEqual(Object.keys(payload).sort(), Object.keys(EMPTY_ENTRY).sort(), 'every form field is saved, nothing else')
+  assert.deepEqual(Object.keys(entryPayload({ ...filled, message_link: 'https://example.slack.com/archives/C1/p2' })).sort(), Object.keys(EMPTY_ENTRY).sort(), 'every form field is saved, nothing else')
+  assert.deepEqual(Object.keys(payload).sort(), Object.keys(EMPTY_ENTRY).filter(key => key !== 'message_link').sort(), 'an empty forwarded link is not sent')
 })
 
 test('editing starts from the saved row, with nulls as empty fields', () => {
@@ -121,8 +122,24 @@ test('the forwarded message link is checked and saved like the complaint link', 
   assert.match(validateEntry({ ...filled, message_link: `https://${'x'.repeat(500)}` }), /forwarded message link/)
   assert.equal(validateEntry({ ...filled, message_link: 'https://example.slack.com/archives/C1/p2?thread_ts=1.2' }), '')
   assert.equal(entryPayload({ ...filled, message_link: ' https://example.slack.com/archives/C1/p2 ' }).message_link, 'https://example.slack.com/archives/C1/p2')
-  assert.equal(entryPayload({ ...filled, message_link: '' }).message_link, null)
   assert.equal(entryForm({ ...filled, message_link: null }).message_link, '')
+})
+
+test('an empty forwarded link is left out of the save, so saving works before the database has the column', () => {
+  assert.equal('message_link' in entryPayload({ ...filled, message_link: '' }), false, 'new entry, no link')
+  assert.equal('message_link' in entryPayload({ ...filled, message_link: '' }, { id: 'x', slack_link: null }), false, 'old row from before the column')
+  assert.equal('message_link' in entryPayload({ ...filled, message_link: '' }, { id: 'x', message_link: null }), false, 'nothing to clear')
+  assert.equal(entryPayload({ ...filled, message_link: ' ' }, { id: 'x', message_link: 'https://example.slack.com/archives/C1/p2' }).message_link, null, 'a cleared link is cleared')
+  assert.equal(entryPayload({ ...filled, message_link: 'https://example.slack.com/archives/C1/p2' }).message_link, 'https://example.slack.com/archives/C1/p2')
+})
+
+test('an old row in other capitals opens with the spelling the pickers use, and an old level stays as it was', () => {
+  const form = entryForm({ ...filled, category: 'complaint ', severity: 'critical' })
+  assert.equal(form.category, 'Complaint')
+  assert.equal(form.severity, 'Critical')
+  assert.equal(entryForm({ ...filled, category: 'Complaint', severity: 'Major' }).severity, 'Major')
+  assert.equal(entryForm({ ...filled, category: 'Old custom', severity: 'notable' }).severity, 'Notable')
+  assert.equal(validateEntry(form), '')
 })
 
 test('month filter, alone or with a year', () => {
@@ -136,6 +153,32 @@ test('month filter, alone or with a year', () => {
 test('team member options are the whole team plus anyone logged, once each, A to Z', () => {
   assert.deepEqual(memberOptions(['Zed Person', 'Test Person', 'New Starter'], rows), ['New Starter', 'Other Person', 'Test Person', 'Zed Person'])
   assert.deepEqual(memberOptions([], [{ team_member: 'b person' }, { team_member: 'B Person ' }, { team_member: 'A Person' }]), ['A Person', 'b person'])
+})
+
+test('an entry with no incident date counts on the day it was logged where the reader is, not in UTC', () => {
+  // Half past midnight on 1 Feb local time: in Dubai or Manila the database's UTC time still says 31 Jan.
+  const loggedFirst = new Date(2027, 1, 1, 0, 30).toISOString()
+  const entry = { category: 'Complaint', incident_date: null, created_at: loggedFirst }
+  assert.equal(entryDay(entry), '2027-02-01')
+  assert.equal(monthlyCounts([entry], 2027)[1].complaint, 1, 'counted in February')
+  assert.equal(monthlyCounts([entry], 2027)[0].total, 0, 'not in January')
+  assert.deepEqual(filterEntries([entry], { year: '2027', month: '2' }), [entry])
+  const newYear = { category: 'Compliment', incident_date: null, created_at: new Date(2027, 0, 1, 0, 15).toISOString() }
+  assert.deepEqual(yearsOf([newYear]), ['2027'], 'logged just after midnight on 1 Jan belongs to the new year')
+  assert.equal(localDay('2027-03-01'), '2027-03-01', 'a plain day is left alone')
+  assert.equal(localDay(null), '')
+  assert.equal(entryDay({ incident_date: '2027-02-01', created_at: new Date(2027, 0, 31, 23, 0).toISOString() }), '2027-02-01', 'the incident date wins')
+})
+
+test('the team list holds everyone still on the team today, including someone whose last day is still to come', () => {
+  const rows = [
+    { full_name: 'Test Person', end_date: null },
+    { full_name: 'Leaving Soon', end_date: '2027-01-31' },
+    { full_name: 'Left Already', end_date: '2027-01-09' },
+    { full_name: 'Last Day Today', end_date: '2027-01-10' },
+  ]
+  assert.deepEqual(currentStaffNames(rows, new Date(2027, 0, 10, 23, 0)), ['Test Person', 'Leaving Soon', 'Last Day Today'])
+  assert.deepEqual(currentStaffNames(null), [])
 })
 
 test('year options always hold this year, also into 2027', () => {

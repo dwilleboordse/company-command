@@ -1,7 +1,7 @@
 // HR Log (CEO and management only): the HR issue log in the CCC, same fields as the ClickUp form
 // "HR Issue Tracking Log". Its old entries stay in ClickUp (Vanessa, 26 Nov 2026: start fresh).
 
-import { parseReportingDate } from './reportingPeriods.js'
+import { dateKey, parseReportingDate } from './reportingPeriods.js'
 
 export const HR_LOG_TABLE = 'hr_log_entries'
 export const HR_TOPICS_TABLE = 'hr_log_topics'
@@ -63,6 +63,11 @@ export function entryForm(entry) {
     const value = entry[key]
     form[key] = typeof EMPTY_ENTRY[key] === 'boolean' ? value === true : (value ?? '')
   }
+  // The pickers' own spelling ('complaint ' -> 'Complaint'), so a row in other capitals shows its real value, not the first option.
+  const key = categoryKey(form.category)
+  if (key) form.category = key
+  const level = (key ? SEVERITY_BY_CATEGORY[key] : SEVERITY_OPTIONS).find(option => same(option, form.severity))
+  if (level) form.severity = level
   return form
 }
 
@@ -93,7 +98,9 @@ export function validateEntry(form, saved = null) {
 }
 
 // What is saved: trimmed text, empty optional fields as null, follow-up and consequence details only when ticked.
-export function entryPayload(form) {
+// `saved` is the row being edited. message_link is only sent when there is one to write or to clear, so saving
+// keeps working on a database that does not have the column yet (PostgREST refuses unknown columns).
+export function entryPayload(form, saved = null) {
   const opt = value => clean(value) || null
   return {
     subject: clean(form.subject),
@@ -105,7 +112,7 @@ export function entryPayload(form) {
     severity: clean(form.severity),
     topic_category: opt(form.topic_category),
     slack_link: opt(form.slack_link),
-    message_link: opt(form.message_link),
+    ...(clean(form.message_link) || saved?.message_link ? { message_link: opt(form.message_link) } : {}),
     follow_up: form.follow_up === true,
     follow_up_date: form.follow_up === true ? (form.follow_up_date || null) : null,
     consequences: form.consequences === true,
@@ -114,9 +121,18 @@ export function entryPayload(form) {
   }
 }
 
+// The calendar day of a timestamp where the reader is: logged at 00:30 on 1 Feb in Dubai or Manila is 1 Feb,
+// though the database's UTC time still says 31 Jan.
+export function localDay(timestamp) {
+  if (!timestamp) return ''
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(timestamp))) return String(timestamp) // a plain day is already a day
+  const date = new Date(timestamp)
+  return Number.isNaN(date.getTime()) ? String(timestamp).slice(0, 10) : dateKey(date)
+}
+
 // The day an entry belongs to: the incident date, or the day it was logged when no incident date was given.
 export function entryDay(entry) {
-  return entry.incident_date || (entry.created_at ? String(entry.created_at).slice(0, 10) : '')
+  return entry.incident_date || localDay(entry.created_at)
 }
 
 // Defaults first, then anything already used, without duplicates (case-insensitive).
@@ -127,6 +143,12 @@ export function optionList(defaults, entries, key) {
     if (text && !seen.has(text.toLowerCase())) seen.set(text.toLowerCase(), text)
   }
   return [...seen.values()]
+}
+
+// Names on the team list who are still on the team today: no end date, or a last day still to come.
+export function currentStaffNames(rows, today = new Date()) {
+  const day = dateKey(today)
+  return (rows || []).filter(row => !row.end_date || row.end_date >= day).map(row => row.full_name)
 }
 
 // Everyone on the team now plus anyone already logged, A to Z, once each (the team list's spelling wins).
