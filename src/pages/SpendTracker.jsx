@@ -9,7 +9,7 @@ import { canLogSpendClient } from '../lib/spendAnalytics'
 import { fetchSpendData } from '../lib/spendData'
 import { formatSpendMoney, isActiveSpendClient, lastCompletedSpendWeek, shiftSpendWeek, spendInPeriod, spendNumber, spendShare, spendStatus, summarizeSpend, SPEND_PLATFORMS } from '../lib/spendAnalytics'
 import { weekLabel } from '../lib/dates'
-import { currentSpendMonth, formatShareChange, monthlyShareTrend, shiftSpendMonth, spendInMonth, spendMonthCoverage, spendMonthLabel, spendMonthWeeks, spendWeekKey, weeklyShareTrend } from '../lib/spendTrends'
+import { currentSpendMonth, latestDueSpendMonth, formatShareChange, monthlyShareTrend, shiftSpendMonth, spendInMonth, spendMonthCoverage, spendMonthLabel, spendMonthWeeks, spendWeekKey, weeklyShareTrend } from '../lib/spendTrends'
 import SpendAnalytics, { SpendKpi } from '../components/SpendAnalytics'
 import SpendLogModal from '../components/SpendLogModal'
 import SpendLeaderboard from '../components/SpendLeaderboard'
@@ -30,7 +30,7 @@ export default function SpendTracker() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [week, setWeek] = useState(lastCompletedSpendWeek)
-  const [month, setMonth] = useState(currentSpendMonth)
+  const [month, setMonth] = useState(latestDueSpendMonth)
   const [search, setSearch] = useState('')
   const [strategist, setStrategist] = useState('all')
   const [status, setStatus] = useState('all')

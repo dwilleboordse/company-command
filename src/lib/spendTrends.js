@@ -1,6 +1,6 @@
 import { dateKey, parseReportingDate } from './reportingPeriods.js'
 import { planToday } from './planReview.js'
-import { isCompleteSpendEntry, summarizeSpend } from './spendAnalytics.js'
+import { isCompleteSpendEntry, lastCompletedSpendWeek, summarizeSpend } from './spendAnalytics.js'
 
 // Month rule for the Monthly overview: a logging week belongs to the month that
 // holds most of its seven days. That is the month of the day three days after
@@ -59,6 +59,12 @@ export function shiftSpendMonth(month, amount) {
 
 export function currentSpendMonth(today = new Date()) {
   return planToday(today).slice(0, 7)
+}
+
+// The month the Monthly tab opens on: the month of the latest week that is due for logging, so the
+// first days of a month (no week due yet) still open on a month with numbers in it.
+export function latestDueSpendMonth(today = new Date()) {
+  return spendWeekMonth(lastCompletedSpendWeek(today))
 }
 
 export function spendMonthLabel(month) {

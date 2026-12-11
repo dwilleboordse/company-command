@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { currentSpendMonth, formatShareChange, monthlyShareTrend, shareChange, shiftSpendMonth, spendInMonth, spendMonthCoverage, spendMonthLabel, spendMonthWeeks, spendWeekKey, spendWeekMonth, weeklyShareTrend } from './spendTrends.js'
+import { currentSpendMonth, latestDueSpendMonth, formatShareChange, monthlyShareTrend, shareChange, shiftSpendMonth, spendInMonth, spendMonthCoverage, spendMonthLabel, spendMonthWeeks, spendWeekKey, spendWeekMonth, weeklyShareTrend } from './spendTrends.js'
 import { summarizeSpend } from './spendAnalytics.js'
 
 const row = (week_start, ddu_spend, total_spend, client_id = 'c') => ({ client_id, week_start, ddu_spend, total_spend })
@@ -165,4 +165,14 @@ test('month coverage counts due weeks and lists the missing ones', () => {
   assert.deepEqual(spendMonthCoverage([row('2026-11-09', null, 10)], '2026-11', '2026-11-30').logged, [])
   assert.equal(spendWeekKey('2026-04-05'), '2026-04-06')
   assert.deepEqual(spendMonthCoverage([row('2026-04-05', 1, 10)], '2026-04', '2026-04-27').logged, ['2026-04-06'])
+})
+
+test('the Monthly tab opens on the month of the latest due week, never on an empty new month', () => {
+  // Dubai noon on each day; weeks start on Monday and count in the month holding their Thursday
+  const at = (day) => latestDueSpendMonth(new Date(`${day}T08:00:00Z`))
+  assert.equal(at('2026-12-12'), '2026-12') // due week Nov 30 - Dec 6 counts in December
+  assert.equal(at('2026-12-03'), '2026-11') // due week Nov 23 - 29, December has nothing due yet
+  assert.equal(at('2027-01-02'), '2026-12') // due week Dec 21 - 27
+  assert.equal(at('2027-01-05'), '2026-12') // due week Dec 28 - Jan 3 has 4 days in December
+  assert.equal(at('2027-01-12'), '2027-01') // due week Jan 4 - 10
 })
