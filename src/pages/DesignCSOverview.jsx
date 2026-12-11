@@ -8,9 +8,12 @@ import ClientPackageFields from '../components/ClientPackageFields'
 import { formatCreatorTarget, packageFormValues, packagePayload, validateClientPackage } from '../lib/clientPackage'
 import { guardClientFields, planAssignmentChange } from '../lib/allocationAssignments'
 import { isCreativeStrategist } from '../lib/creativeStrategyRoles'
+import { ACCOUNT_TEAM_FIELDS, accountTeamsByKey, buildAccountTeamWorkloads, hasEmailAssignments, TEAM_DISTRIBUTION_TITLE } from '../lib/teamDistribution'
 import './WorkforcePlanning.css'
 
 const WORKLOAD_DRAG_MIME = 'application/x-company-command-client'
+// Counted by client only: no concepts, no capacity limit (see lib/teamDistribution.js).
+const ACCOUNT_ROLE_TYPES = ['media_buyer', 'email_marketer']
 
 function createEmptyAllocationForm() {
   return {
@@ -24,6 +27,8 @@ function createEmptyAllocationForm() {
     designer_profile_ids: [],
     editor_profile_ids: [],
     ugc_manager_profile_ids: [],
+    media_buyer_profile_ids: [],
+    email_profile_ids: [],
   }
 }
 
@@ -129,13 +134,13 @@ function WorkloadClientBreakdown({ assignments, showConcepts, type, canDrag, onS
           </tfoot>
         )}
       </table>
-      <p className="workload-target-note">{showCreatorTargets ? 'Monthly sourcing share, split equally between assigned UGC managers. Fractions are planning averages.' : 'This person’s concept workload, split equally within their role.'}</p>
+      <p className="workload-target-note">{showCreatorTargets ? 'Monthly sourcing share, split equally between assigned UGC managers. Fractions are planning averages.' : ACCOUNT_ROLE_TYPES.includes(type) ? 'Clients from the Client Roster. A client shared with another teammate counts as an equal share.' : 'This person’s concept workload, split equally within their role.'}</p>
     </div>
   )
 }
 
 function WorkloadCard({ person, type, canAcceptDrop, isDropReady, onDropClient, onSelect, onDragStart, onDragEnd, onManage, assignmentMode }) {
-  const meta = statusMeta(person.status)
+  const meta = person.status === 'no_limit' ? { label: 'No limit set', tone: 'gray' } : statusMeta(person.status)
   const showConcepts = ['creative_strategist', 'editor', 'designer'].includes(type)
   return (
     <article
@@ -159,10 +164,12 @@ function WorkloadCard({ person, type, canAcceptDrop, isDropReady, onDropClient, 
         </div>
         <span className={`badge ${meta.tone}`}>{meta.label}</span>
       </div>
-      <div className="workload-utilization">
-        <CapacityBar utilization={person.utilization} status={person.status}/>
-        <strong>{person.utilization}%</strong>
-      </div>
+      {person.utilization != null && (
+        <div className="workload-utilization">
+          <CapacityBar utilization={person.utilization} status={person.status}/>
+          <strong>{person.utilization}%</strong>
+        </div>
+      )}
       {type === 'creative_strategist' && (
         <div className="workload-split">
           <span>{formatConcepts(person.statics)} static concepts</span>
@@ -184,27 +191,29 @@ function WorkloadCard({ person, type, canAcceptDrop, isDropReady, onDropClient, 
   )
 }
 
-function UnassignedWorkloads({ allocations, type, onSelect, onDragStart, onDragEnd }) {
+function UnassignedWorkloads({ allocations, type, heading = 'Unassigned', hint = 'Drag a client onto a team member', neutral = false, onSelect, onDragStart, onDragEnd }) {
   if (!allocations.length) return null
+  const canDrag = Boolean(onDragStart)
   return (
-    <div className="workload-unassigned">
-      <div><AlertTriangle size={13}/><strong>Unassigned</strong><span>Drag a client onto a team member</span></div>
+    <div className={`workload-unassigned ${neutral ? 'neutral' : ''}`}>
+      <div>{!neutral && <AlertTriangle size={13}/>}<strong>{heading}</strong><span>{hint}</span></div>
       <div className="workload-unassigned-list">
         {allocations.map(item => (
           <button
             type="button"
             key={item.id}
-            draggable
+            draggable={canDrag}
+            disabled={!canDrag}
             onPointerDown={event => {
-              if (event.pointerType !== 'mouse') onSelect(item, type)
+              if (canDrag && event.pointerType !== 'mouse') onSelect(item, type)
             }}
-            onClick={() => onSelect(item, type)}
-            onDragStart={event => onDragStart(event, item, type)}
+            onClick={() => canDrag && onSelect(item, type)}
+            onDragStart={event => canDrag && onDragStart(event, item, type)}
             onDragEnd={onDragEnd}
           >
-            <GripVertical size={11}/>
+            {canDrag && <GripVertical size={11}/>}
             <strong>{item.client_name_snapshot}</strong>
-            {type !== 'ugc_manager' && <span>{formatConcepts(Number(item.statics || 0) + Number(item.videos || 0))} concepts</span>}
+            {!['ugc_manager', ...ACCOUNT_ROLE_TYPES].includes(type) && <span>{formatConcepts(Number(item.statics || 0) + Number(item.videos || 0))} concepts</span>}
           </button>
         ))}
       </div>
@@ -212,9 +221,11 @@ function UnassignedWorkloads({ allocations, type, onSelect, onDragStart, onDragE
   )
 }
 
-function WorkloadSection({ title, subtitle, people, allocations, type, draggedRole, onDropClient, onSelect, onDragStart, onDragEnd, onManage, assignmentMode }) {
-  const sorted = [...people].sort((a, b) => b.utilization - a.utilization || a.display_name.localeCompare(b.display_name))
-  const unassigned = onDragStart ? allocations.filter(item => {
+function WorkloadSection({ title, subtitle, people, allocations, type, unassignedClients, draggedRole, onDropClient, onSelect, onDragStart, onDragEnd, onManage, assignmentMode }) {
+  const isAccountRole = ACCOUNT_ROLE_TYPES.includes(type)
+  const load = person => person.utilization ?? person.clientEquivalents ?? 0
+  const sorted = [...people].sort((a, b) => load(b) - load(a) || a.display_name.localeCompare(b.display_name))
+  const unassigned = isAccountRole ? (unassignedClients || []) : onDragStart ? allocations.filter(item => {
     if (type === 'creative_strategist') return !(item.strategist_keys?.length || item.strategist_key)
     if (type === 'editor') return Number(item.videos || 0) > 0 && !(item.editor_keys || []).length
     if (type === 'designer') return Number(item.statics || 0) > 0 && !(item.designer_keys || []).length
@@ -229,7 +240,9 @@ function WorkloadSection({ title, subtitle, people, allocations, type, draggedRo
         </div>
         <span>{people.length} people</span>
       </div>
-      <UnassignedWorkloads allocations={unassigned} type={type} onSelect={onSelect} onDragStart={onDragStart} onDragEnd={onDragEnd}/>
+      {isAccountRole
+        ? <UnassignedWorkloads allocations={unassigned} type={type} neutral heading={`${unassigned.length} active client${unassigned.length === 1 ? '' : 's'} without one`} hint={onDragStart ? 'Not every client buys this service. Drag one onto a teammate to assign it.' : 'Not every client buys this service.'} onSelect={onSelect} onDragStart={onDragStart} onDragEnd={onDragEnd}/>
+        : <UnassignedWorkloads allocations={unassigned} type={type} onSelect={onSelect} onDragStart={onDragStart} onDragEnd={onDragEnd}/>}
       <div className="workload-grid">
         {sorted.map(person => (
           <WorkloadCard
@@ -279,7 +292,7 @@ function MultiChecks({ label, options, value, onChange, summary }) {
   )
 }
 
-function AllocationModal({ allocation, monthStart, clients, people, onClose, onSaved }) {
+function AllocationModal({ allocation, monthStart, clients, people, accountTeams, emailReady, onClose, onSaved }) {
   const isEdit = Boolean(allocation)
   const [form, setForm] = useState(allocation ? {
     ...packageFormValues(clients.find(client => client.id === allocation.client_id) || allocation),
@@ -292,6 +305,8 @@ function AllocationModal({ allocation, monthStart, clients, people, onClose, onS
     designer_profile_ids: allocation.designer_profile_ids || [],
     editor_profile_ids: allocation.editor_profile_ids || [],
     ugc_manager_profile_ids: allocation.ugc_manager_profile_ids || [],
+    media_buyer_profile_ids: allocation.media_buyer_profile_ids || [],
+    email_profile_ids: allocation.email_profile_ids || [],
   } : createEmptyAllocationForm())
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -375,6 +390,9 @@ function AllocationModal({ allocation, monthStart, clients, people, onClose, onS
         designer_ids: form.designer_profile_ids,
         editor_ids: form.editor_profile_ids,
         ugc_ids: form.ugc_manager_profile_ids,
+        mb_ids: form.media_buyer_profile_ids,
+        // Written only once clients.email_ids exists, so the form keeps saving before the SQL runs.
+        ...(emailReady ? { email_ids: form.email_profile_ids } : {}),
         creatives: {
           ...currentCreatives,
           static: buildCreativeAllocation(currentCreatives.static, form.statics, isEdit),
@@ -387,7 +405,6 @@ function AllocationModal({ allocation, monthStart, clients, people, onClose, onS
         : supabase.from('clients').insert({
           ...payload,
           name: clientName,
-          mb_ids: [],
           is_active: true,
           is_archived: false,
         })
@@ -439,6 +456,8 @@ function AllocationModal({ allocation, monthStart, clients, people, onClose, onS
         <MultiChecks label="Designers" summary={shareSummary(form.designer_profile_ids, 'designer')} options={optionsFor('designer')} value={form.designer_profile_ids} onChange={designer_profile_ids => setForm(current => ({ ...current, designer_profile_ids }))}/>
         <MultiChecks label="Editors" summary={shareSummary(form.editor_profile_ids, 'editor')} options={optionsFor('editor')} value={form.editor_profile_ids} onChange={editor_profile_ids => setForm(current => ({ ...current, editor_profile_ids }))}/>
         <MultiChecks label="UGC managers" summary={shareSummary(form.ugc_manager_profile_ids, 'ugc_manager')} options={optionsFor('ugc_manager')} value={form.ugc_manager_profile_ids} onChange={ugc_manager_profile_ids => setForm(current => ({ ...current, ugc_manager_profile_ids }))}/>
+        <MultiChecks label="Media buyers" options={accountTeams.media_buyer?.people || []} value={form.media_buyer_profile_ids} onChange={media_buyer_profile_ids => setForm(current => ({ ...current, media_buyer_profile_ids }))}/>
+        {emailReady && <MultiChecks label="Email" options={accountTeams.email_marketer?.people || []} value={form.email_profile_ids} onChange={email_profile_ids => setForm(current => ({ ...current, email_profile_ids }))}/>}
 
         {error && <div className="planning-error" role="alert">{error}</div>}
         <div className="planning-modal-actions">
@@ -450,12 +469,12 @@ function AllocationModal({ allocation, monthStart, clients, people, onClose, onS
   )
 }
 
-function AllocationTable({ allocations, peopleByKey, onEdit, isLive }) {
+function AllocationTable({ allocations, peopleByKey, profileNames, onEdit, isLive }) {
   return (
     <div className="card planning-table-card">
       <div className="table-wrap">
         <table className="planning-table planning-allocation-table">
-          <thead><tr><th>Client</th><th>Strategists</th><th>Concepts</th><th>UGC creators / month</th><th>Seeding creators / month</th><th>Tribe creators / month</th><th>Designers</th><th>Editors</th><th>UGC managers</th><th></th></tr></thead>
+          <thead><tr><th>Client</th><th>Strategists</th><th>Concepts</th><th>UGC creators / month</th><th>Seeding creators / month</th><th>Tribe creators / month</th><th>Designers</th><th>Editors</th><th>UGC managers</th><th>Media buyers</th><th>Email</th><th></th></tr></thead>
           <tbody>
             {allocations.map(item => {
               const strategistKeys = item.strategist_keys?.length ? item.strategist_keys : item.strategist_key ? [item.strategist_key] : []
@@ -463,6 +482,9 @@ function AllocationTable({ allocations, peopleByKey, onEdit, isLive }) {
               const designers = (item.designer_keys || []).map(key => peopleByKey.get(key)?.display_name || 'Legacy').join(', ')
               const editors = (item.editor_keys || []).map(key => peopleByKey.get(key)?.display_name || 'Legacy').join(', ')
               const ugc = (item.ugc_manager_keys || []).map(key => peopleByKey.get(key)?.display_name || 'Legacy').join(', ')
+              // Closed months never stored these two roles, so a snapshot row shows a dash.
+              const mediaBuyers = (item.media_buyer_profile_ids || []).map(id => profileNames.get(id) || 'Unavailable').join(', ')
+              const email = (item.email_profile_ids || []).map(id => profileNames.get(id) || 'Unavailable').join(', ')
               return (
                 <tr key={item.id}>
                   <td><strong>{item.client_name_snapshot}</strong><span className="table-subline">{item.package_type || 'Package not set'}</span>{!item.client_id && <span className="legacy-label">Legacy match needed</span>}</td>
@@ -474,6 +496,8 @@ function AllocationTable({ allocations, peopleByKey, onEdit, isLive }) {
                   <td>{designers || '—'}{parseIds(item.designer_keys).length > 1 && <span className="table-subline">{equalShareSummary(parseIds(item.designer_keys).length)}</span>}</td>
                   <td>{editors || '—'}{parseIds(item.editor_keys).length > 1 && <span className="table-subline">{equalShareSummary(parseIds(item.editor_keys).length)}</span>}</td>
                   <td>{ugc || '—'}{parseIds(item.ugc_manager_keys).length > 1 && <span className="table-subline">{equalShareSummary(parseIds(item.ugc_manager_keys).length)}</span>}</td>
+                  <td>{mediaBuyers || '—'}</td>
+                  <td>{email || '—'}</td>
                   <td>
                     {isLive
                       ? <div className="planning-row-actions"><button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => onEdit(item)} aria-label={`Edit ${item.client_name_snapshot}`}><Pencil size={13}/></button></div>
@@ -482,7 +506,7 @@ function AllocationTable({ allocations, peopleByKey, onEdit, isLive }) {
                 </tr>
               )
             })}
-            {!allocations.length && <tr><td colSpan="9"><div className="empty-state"><p>No client workload has been entered for this month.</p></div></td></tr>}
+            {!allocations.length && <tr><td colSpan="12"><div className="empty-state"><p>No client workload has been entered for this month.</p></div></td></tr>}
           </tbody>
         </table>
       </div>
@@ -493,7 +517,7 @@ function AllocationTable({ allocations, peopleByKey, onEdit, isLive }) {
 function OrgChart({ profiles, clients }) {
   const activeClients = clients.filter(client => client.is_active !== false && !client.is_archived)
   const clientsFor = profile => activeClients.filter(client => {
-    const assignmentKeys = ['cs_ids', 'mb_ids', 'editor_ids', 'designer_ids', 'ugc_ids']
+    const assignmentKeys = ['cs_ids', 'editor_ids', 'designer_ids', 'ugc_ids', ...ACCOUNT_TEAM_FIELDS]
     return assignmentKeys.some(key => parseIds(client[key]).includes(profile.id)) || client.assigned_cs_id === profile.id
   })
   const sections = [
@@ -504,7 +528,7 @@ function OrgChart({ profiles, clients }) {
     { key: 'production', label: 'Production', people: profiles.filter(profile => ['editor', 'designer', 'ugc_manager'].includes(profile.position)) },
     { key: 'engineering', label: 'AI Engineering', people: profiles.filter(profile => profile.position === 'ai_engineer') },
   ]
-  const assignedIds = new Set(activeClients.filter(client => ['cs_ids', 'mb_ids', 'editor_ids', 'designer_ids', 'ugc_ids'].some(key => parseIds(client[key]).length)).map(client => client.id))
+  const assignedIds = new Set(activeClients.filter(client => ['cs_ids', 'editor_ids', 'designer_ids', 'ugc_ids', ...ACCOUNT_TEAM_FIELDS].some(key => parseIds(client[key]).length)).map(client => client.id))
 
   return (
     <div className="org-chart">
@@ -544,7 +568,7 @@ function OrgChart({ profiles, clients }) {
   )
 }
 
-export default function DesignCSOverview() {
+export default function TeamDistribution() {
   const { hasFullAccess, isOps } = useAuth()
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -568,7 +592,7 @@ export default function DesignCSOverview() {
       const latest = next.months.at(-1)?.month_start || ''
       setSelectedMonth(current => keepMonth && next.months.some(month => month.month_start === current) ? current : latest)
     } catch (loadError) {
-      setError(loadError.message || 'Unable to load the Design & CS data.')
+      setError(loadError.message || `Unable to load the ${TEAM_DISTRIBUTION_TITLE} data.`)
     } finally {
       setLoading(false)
     }
@@ -595,6 +619,13 @@ export default function DesignCSOverview() {
     settings: data?.settings,
     workingDays: selectedMonthRecord?.working_days || 22,
   }), [monthAllocations, data?.people, data?.settings, selectedMonthRecord?.working_days])
+  // Media buyers and email come straight from the live roster and profiles (by position).
+  const emailReady = useMemo(() => hasEmailAssignments(data?.clients || []), [data?.clients])
+  const accountTeams = useMemo(() => accountTeamsByKey(buildAccountTeamWorkloads({
+    clients: data?.clients || [],
+    profiles: data?.profiles || [],
+  })), [data?.clients, data?.profiles])
+  const profileNames = useMemo(() => new Map((data?.profiles || []).map(profile => [profile.id, profile.full_name])), [data?.profiles])
 
   async function closeMonthAndStartNext() {
     if (!selectedMonthRecord || !isLiveMonth || cloning) return
@@ -669,7 +700,7 @@ export default function DesignCSOverview() {
     const clientId = transferred?.clientId || event?.dataTransfer?.getData('text/plain') || selected?.allocation?.client_id
     if (!clientId || selectedType !== type || !person.profile_id) return
     const client = data.clients.find(item => item.id === clientId)
-    if (!client) return
+    if (!client || (type === 'email_marketer' && !emailReady)) return
     const change = planAssignmentChange(client, type, person.profile_id, transferred?.sourceProfileId || selected?.sourceProfileId, assignmentMode)
     draggedAllocationRef.current = null
     setDraggedRole(null)
@@ -707,14 +738,20 @@ export default function DesignCSOverview() {
 
   const totalConcepts = monthAllocations.reduce((sum, item) => sum + Number(item.statics || 0) + Number(item.videos || 0), 0)
   const overloadedCount = [...workloads.strategists, ...workloads.editors, ...workloads.designers, ...workloads.ugcManagers].filter(person => person.status === 'overloaded').length
+  const accountTeamList = [accountTeams.media_buyer, accountTeams.email_marketer].filter(Boolean)
+  // Closed-month snapshots only hold CS, editors, designers and UGC, so the two client-count roles are live-only.
+  const accountPeopleCount = isLiveMonth ? accountTeamList.reduce((sum, team) => sum + team.people.length, 0) : 0
+  const accountUnmatchedCount = isLiveMonth ? accountTeamList.reduce((sum, team) => sum + team.unmatchedIds.length, 0) : 0
+  const unmatchedCount = workloads.unmatchedKeys.length + accountUnmatchedCount
+  const dragHandler = isLiveMonth && !assignmentSaving ? startClientDrag : undefined
 
   return (
     <>
       <div className="page-header planning-page-header">
         <div>
-          <div className="planning-eyebrow">Delivery capacity</div>
-          <h1 className="page-title">Design &amp; CS Overview</h1>
-          <p className="page-subtitle">One operating view of client ownership, monthly workload, and available team capacity.</p>
+          <div className="planning-eyebrow">Team allocation</div>
+          <h1 className="page-title">{TEAM_DISTRIBUTION_TITLE}</h1>
+          <p className="page-subtitle">One view of client ownership, monthly workload and capacity for every team: creative strategy, production, media buying and email.</p>
         </div>
         <div className="planning-header-actions">
           <button type="button" className="btn btn-ghost" disabled={assignmentSaving || cloning} onClick={() => load(true)}>Refresh</button>
@@ -727,7 +764,7 @@ export default function DesignCSOverview() {
       <div className="page-body planning-page">
         {error && <div className="planning-error"><AlertTriangle size={15}/>{error}</div>}
         {syncMessage && <div className="planning-sync-success"><CheckCircle2 size={15}/><span>{syncMessage}</span></div>}
-        <div className="planning-tabs" role="tablist" aria-label="Design and CS views">
+        <div className="planning-tabs" role="tablist" aria-label="Team Distribution views">
           <button type="button" className={tab === 'workload' ? 'active' : ''} onClick={() => setTab('workload')}><Activity size={14}/>Workload</button>
           <button type="button" className={tab === 'allocations' ? 'active' : ''} onClick={() => setTab('allocations')}><LayoutDashboard size={14}/>Client allocations</button>
           <button type="button" className={tab === 'org' ? 'active' : ''} onClick={() => setTab('org')}><Network size={14}/>Agency org chart</button>
@@ -737,14 +774,14 @@ export default function DesignCSOverview() {
           <div className="planning-metrics">
             <div className="planning-metric"><span><BriefcaseBusiness size={14}/>Active clients</span><strong>{monthAllocations.length}</strong><small>{formatMonth(selectedMonth)}</small></div>
             <div className="planning-metric"><span><Activity size={14}/>Monthly concepts</span><strong>{totalConcepts}</strong><small>{monthAllocations.reduce((sum, item) => sum + Number(item.statics || 0), 0)} static · {monthAllocations.reduce((sum, item) => sum + Number(item.videos || 0), 0)} video</small></div>
-            <div className="planning-metric"><span><Users size={14}/>Delivery team</span><strong>{workloads.strategists.length + workloads.editors.length + workloads.designers.length + workloads.ugcManagers.length}</strong><small>CS, editors, designers, and UGC</small></div>
+            <div className="planning-metric"><span><Users size={14}/>Team</span><strong>{workloads.strategists.length + workloads.editors.length + workloads.designers.length + workloads.ugcManagers.length + accountPeopleCount}</strong><small>{isLiveMonth ? 'CS, editors, designers, UGC, media buyers and email' : 'CS, editors, designers and UGC (snapshot)'}</small></div>
             <div className={`planning-metric ${overloadedCount ? 'danger' : ''}`}><span><AlertTriangle size={14}/>Capacity risks</span><strong>{overloadedCount}</strong><small>{overloadedCount ? 'People above their limit' : 'No one above limit'}</small></div>
           </div>
         )}
 
         {tab === 'workload' && (
           <>
-            {isLiveMonth && <div className="planning-roster-source"><CheckCircle2 size={15}/><span><strong>Equal workload sharing.</strong> Add multiple people per role using a client’s pencil button, or drag/click a client and then another teammate. CS share all concepts, editors share video, designers share statics, and UGC managers share client load and sourcing targets.</span></div>}
+            {isLiveMonth && <div className="planning-roster-source"><CheckCircle2 size={15}/><span><strong>Equal workload sharing.</strong> Add multiple people per role using a client’s pencil button, or drag/click a client and then another teammate. CS share all concepts, editors share video, designers share statics, UGC managers share client load and sourcing targets, and media buyers and email share the client.</span></div>}
             {isLiveMonth && <div className="allocation-assignment-toolbar">
               <label>Assignment action <select aria-label="Assignment action" value={assignmentMode} disabled={assignmentSaving} onChange={event => setAssignmentMode(event.target.value)}><option value="share">Share with another teammate</option><option value="move">Move this person’s share</option></select></label>
               <span>{assignmentMode === 'share' ? 'Keeps existing teammates and divides the role’s workload equally.' : 'Replaces only the selected person; other assigned teammates stay.'}</span>
@@ -752,11 +789,33 @@ export default function DesignCSOverview() {
               {assignmentSaving && <span role="status">Saving assignment…</span>}
             </div>}
             {!isLiveMonth && <div className="planning-history-source"><Copy size={15}/><span><strong>Historical snapshot.</strong> Select the latest month to edit roster assignments or use drag and drop.</span></div>}
-            {workloads.unmatchedKeys.length > 0 && <div className="planning-notice"><AlertTriangle size={15}/><span><strong>{workloads.unmatchedKeys.length} unmatched or unavailable assignment{workloads.unmatchedKeys.length === 1 ? '' : 's'}.</strong> Their shares are preserved but excluded from active-person cards. Review the client’s team before using capacity totals.</span></div>}
+            {unmatchedCount > 0 && <div className="planning-notice"><AlertTriangle size={15}/><span><strong>{unmatchedCount} unmatched or unavailable assignment{unmatchedCount === 1 ? '' : 's'}.</strong> Their shares are preserved but excluded from active-person cards. Review the client’s team before using capacity totals.</span></div>}
             <WorkloadSection title="Creative strategists" subtitle={`Healthy range: ${data.settings.cs_min_concepts}–${data.settings.cs_max_concepts} concepts per month. Client count remains visible as context.`} people={workloads.strategists} allocations={monthAllocations} type="creative_strategist" draggedRole={draggedRole} onDropClient={moveClient} onSelect={selectClientForMove} onDragStart={isLiveMonth && !assignmentSaving ? startClientDrag : undefined} onDragEnd={endClientDrag} onManage={manageClientTeam} assignmentMode={assignmentMode}/>
             <WorkloadSection title="Video editors" subtitle={`${data.settings.editor_daily_capacity} video concepts per working day · ${selectedMonthRecord?.working_days || 22} working days.`} people={workloads.editors} allocations={monthAllocations} type="editor" draggedRole={draggedRole} onDropClient={moveClient} onSelect={selectClientForMove} onDragStart={isLiveMonth && !assignmentSaving ? startClientDrag : undefined} onDragEnd={endClientDrag} onManage={manageClientTeam} assignmentMode={assignmentMode}/>
             <WorkloadSection title="Designers" subtitle={`${data.settings.designer_daily_capacity} static concepts per working day · two more concepts than editors.`} people={workloads.designers} allocations={monthAllocations} type="designer" draggedRole={draggedRole} onDropClient={moveClient} onSelect={selectClientForMove} onDragStart={isLiveMonth && !assignmentSaving ? startClientDrag : undefined} onDragEnd={endClientDrag} onManage={manageClientTeam} assignmentMode={assignmentMode}/>
             <WorkloadSection title="UGC managers" subtitle={`${data.settings.ugc_max_clients} full-client equivalents per UGC manager. A client shared by two managers counts as 0.5 each. Tasks / month = the UGC, Seeding and Tribe creators to source across their clients (from the roster), shared clients split equally.`} people={workloads.ugcManagers} allocations={monthAllocations} type="ugc_manager" draggedRole={draggedRole} onDropClient={moveClient} onSelect={selectClientForMove} onDragStart={isLiveMonth && !assignmentSaving ? startClientDrag : undefined} onDragEnd={endClientDrag} onManage={manageClientTeam} assignmentMode={assignmentMode}/>
+            {isLiveMonth
+              ? accountTeamList.map(team => (
+                <WorkloadSection
+                  key={team.key}
+                  title={team.title}
+                  subtitle={team.key === 'email_marketer' && !emailReady
+                    ? 'Email assignment is not switched on yet: the Client Roster gets its Email picker after the database update.'
+                    : `Clients per ${team.singular} from the Client Roster. A client shared by two people counts as 0.5 each. No capacity limit is set for this role, so there is no utilization bar.`}
+                  people={team.people}
+                  allocations={monthAllocations}
+                  unassignedClients={team.key === 'email_marketer' && !emailReady ? [] : team.unassignedClients}
+                  type={team.key}
+                  draggedRole={draggedRole}
+                  onDropClient={moveClient}
+                  onSelect={selectClientForMove}
+                  onDragStart={team.key === 'email_marketer' && !emailReady ? undefined : dragHandler}
+                  onDragEnd={endClientDrag}
+                  onManage={manageClientTeam}
+                  assignmentMode={assignmentMode}
+                />
+              ))
+              : <div className="planning-history-source"><Copy size={15}/><span><strong>Media buyers and email are live only.</strong> Closed months saved CS, editor, designer and UGC assignments, so select the latest month to see these two teams.</span></div>}
           </>
         )}
 
@@ -765,7 +824,7 @@ export default function DesignCSOverview() {
             {isLiveMonth
               ? <div className="planning-roster-source"><CheckCircle2 size={15}/><span><strong>Client Roster is the source of truth.</strong> Edit a client to select multiple people per role; workload splits equally. Close this month to freeze the allocation as read-only, then continue live in the next month.</span></div>
               : <div className="planning-history-source"><Copy size={15}/><span><strong>Read-only historical snapshot.</strong> This imported data is preserved and cannot overwrite today’s Client Roster.</span></div>}
-            <AllocationTable allocations={monthAllocations} peopleByKey={peopleByKey} onEdit={item => setEditing(item)} isLive={isLiveMonth}/>
+            <AllocationTable allocations={monthAllocations} peopleByKey={peopleByKey} profileNames={profileNames} onEdit={item => setEditing(item)} isLive={isLiveMonth}/>
           </>
         )}
         {tab === 'org' && <OrgChart profiles={data?.profiles || []} clients={data?.clients || []}/>}
@@ -777,6 +836,8 @@ export default function DesignCSOverview() {
           monthStart={selectedMonth}
           clients={data.clients}
           people={data.people}
+          accountTeams={accountTeams}
+          emailReady={emailReady}
           onClose={() => setEditing(undefined)}
           onSaved={async ({ client, isNew }) => {
             await load(true)

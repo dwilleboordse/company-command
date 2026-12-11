@@ -323,3 +323,8 @@
   .org-connector { display: none; }
   .planning-form-grid { grid-template-columns: 1fr; gap: 0; }
 }
+
+/* Team Distribution: media buyers and email list clients without one in a neutral box (not every client buys the service). */
+.workload-unassigned.neutral { border-color: var(--border); background: var(--bg-card); }
+.workload-unassigned.neutral > div:first-child { color: var(--text-secondary); }
+.workload-unassigned-list button:disabled { cursor: default; }

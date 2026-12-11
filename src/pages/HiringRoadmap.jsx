@@ -259,7 +259,7 @@ export default function HiringRoadmap() {
           <div className="next-hire-copy">
             <span>Recommended next move · {formatMonth(selectedMonth)}</span>
             <h2>{nextHire?.action || 'No immediate hiring signal'}</h2>
-            <p>{nextHire ? `${nextHire.label} are at ${nextHire.utilization}% modeled utilization, with ${nextHire.overloaded.length} individual${nextHire.overloaded.length === 1 ? '' : 's'} over capacity.` : 'Add Design & CS workload to generate a recommendation.'}</p>
+            <p>{nextHire ? `${nextHire.label} are at ${nextHire.utilization}% modeled utilization, with ${nextHire.overloaded.length} individual${nextHire.overloaded.length === 1 ? '' : 's'} over capacity.` : 'Add Team Distribution workload to generate a recommendation.'}</p>
           </div>
           {nextHire && <button type="button" className="btn btn-primary" onClick={() => setPlanningSignal(nextHire)}>Add recommendation</button>}
         </section>
@@ -272,7 +272,7 @@ export default function HiringRoadmap() {
         </div>
 
         <section className="planning-section">
-          <div className="planning-section-heading"><div><h2>Role-level hire signals</h2><p>Aggregate capacity plus individual overload signals. Rebalance first when team capacity still exists.</p></div><span>Live from Design &amp; CS</span></div>
+          <div className="planning-section-heading"><div><h2>Role-level hire signals</h2><p>Aggregate capacity plus individual overload signals. Rebalance first when team capacity still exists.</p></div><span>Live from Team Distribution</span></div>
           <div className="hiring-signal-grid">{signals.map(signal => <SignalCard key={signal.key} signal={signal} onPlan={setPlanningSignal}/>)}</div>
         </section>
 
