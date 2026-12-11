@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { getPeriodOptions, resolvePeriod } from '../lib/reportingPeriods'
+import { spendCalendarTrend } from '../lib/spendTrends'
 import { getClientStrategistIds, getClientStrategistNames } from '../lib/clientAssignments'
 import { isCreativeStrategist } from '../lib/creativeStrategyRoles'
 import { compareSpendClients, formatSpendMoney, isActiveSpendClient, spendClientOptionLabels, spendInPeriod, spendStatus, spendTrend, summarizeSpend } from '../lib/spendAnalytics'
@@ -27,7 +28,7 @@ export default function SpendAnalytics({ clients, entries, members = [], canFilt
   const selectedEntries = entries.filter(row => allowed.has(row.client_id))
   const periodEntries = spendInPeriod(selectedEntries, period)
   const summary = summarizeSpend(periodEntries)
-  const trends = spendTrend(selectedEntries, period, grain)
+  const trends = grain === 'week' ? spendTrend(selectedEntries, period, grain) : spendCalendarTrend(selectedEntries, period, grain)
   const clientRows = compareSpendClients(selectedClients, selectedEntries, period)
   const ranked = clientRows.filter(row => row.total !== null).slice(0, 10).map(row => ({ name: row.client.name, total: row.total, ddu: row.ddu }))
   const lowShare = clientRows.filter(row => row.share !== null && row.share < 20).length
@@ -42,7 +43,7 @@ export default function SpendAnalytics({ clients, entries, members = [], canFilt
       <label className="spend-field">Client<select value={clientId} onChange={e => setClientId(e.target.value)}><option value="all">All clients in view</option>{eligibleClients.map(client => <option key={client.id} value={client.id}>{clientLabels.get(client.id)}</option>)}</select></label>
       {(clientId !== 'all' || clientStatus !== 'all' || strategist !== 'all') && <button className="btn btn-ghost btn-sm" onClick={() => { setClientId('all'); setClientStatus('all'); setStrategist('all') }}>Reset clients</button>}
     </div>
-    <p className="spend-note">{period.dateLabel} · {selectedClients.length} roster clients in view. Weekly entries are assigned to the month of their week-start date; current periods may be incomplete.</p>
+    <p className="spend-note">{period.dateLabel} · {selectedClients.length} roster clients in view. In the monthly and yearly chart a week counts in the month holding most of its days, the same as the Monthly tab; current periods may be incomplete.</p>
     <div className="spend-kpis">
       <SpendKpi label="Spend on DDU creatives" value={formatSpendMoney(summary.ddu)} detail="Recorded media spend, not agency revenue" />
       <SpendKpi label="Total client spend" value={formatSpendMoney(summary.total)} detail={`${summary.entries} weekly entries`} />

@@ -19,9 +19,11 @@ function validMonth(month) {
   return typeof month === 'string' && MONTH_PATTERN.test(month)
 }
 
+// Uses the Monday week the row is saved under (spendWeekKey), so a legacy row
+// always lands in the same month as its week in spendMonthWeeks and coverage.
 export function spendWeekMonth(weekStart) {
-  const date = parseReportingDate(weekStart)
-  return date ? dateKey(addDays(date, 3)).slice(0, 7) : null
+  const monday = parseReportingDate(spendWeekKey(weekStart))
+  return monday ? dateKey(addDays(monday, 3)).slice(0, 7) : null
 }
 
 // The Monday-start logging week a saved row belongs to. Legacy rows that start
@@ -49,6 +51,35 @@ export function spendMonthWeeks(month) {
 
 export function spendInMonth(entries, month) {
   return entries.filter(row => spendWeekMonth(row.week_start) === month)
+}
+
+// Monthly and yearly chart points on the Analytics tab, by the same month rule
+// as the Monthly tab, so both show the same numbers for a month. Rows are
+// those in the period (by week_start); each point is the month or year that
+// holds most of a row's week.
+export function spendCalendarTrend(entries, period, grain = 'month') {
+  const first = spendWeekMonth(period?.start)
+  const last = spendWeekMonth(period?.end)
+  if (!first || !last || first > last) return []
+  const inPeriod = entries.filter(row => row.week_start >= period.start && row.week_start <= period.end)
+  const keyOf = row => {
+    const month = spendWeekMonth(row.week_start)
+    return month && grain === 'year' ? month.slice(0, 4) : month
+  }
+  const points = []
+  const start = grain === 'year' ? `${first.slice(0, 4)}-01` : first
+  for (let month = start; month <= last; month = shiftSpendMonth(month, grain === 'year' ? 12 : 1)) {
+    const key = grain === 'year' ? month.slice(0, 4) : month
+    const [year, monthNumber] = month.split('-').map(Number)
+    const date = new Date(year, monthNumber - 1, 1)
+    points.push({
+      key,
+      label: grain === 'year' ? key : date.toLocaleDateString('en-US', { month: 'short', year: '2-digit' }),
+      fullLabel: grain === 'year' ? key : spendMonthLabel(month),
+      ...summarizeSpend(inPeriod.filter(row => keyOf(row) === key)),
+    })
+  }
+  return points
 }
 
 export function shiftSpendMonth(month, amount) {

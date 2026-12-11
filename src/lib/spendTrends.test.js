@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { currentSpendMonth, latestDueSpendMonth, formatShareChange, monthlyShareTrend, shareChange, shiftSpendMonth, spendInMonth, spendMonthCoverage, spendMonthLabel, spendMonthWeeks, spendWeekKey, spendWeekMonth, weeklyShareTrend } from './spendTrends.js'
+import { currentSpendMonth, latestDueSpendMonth, formatShareChange, monthlyShareTrend, shareChange, shiftSpendMonth, spendInMonth, spendMonthCoverage, spendMonthLabel, spendMonthWeeks, spendWeekKey, spendWeekMonth, spendCalendarTrend, weeklyShareTrend } from './spendTrends.js'
 import { summarizeSpend } from './spendAnalytics.js'
 
 const row = (week_start, ddu_spend, total_spend, client_id = 'c') => ({ client_id, week_start, ddu_spend, total_spend })
@@ -175,4 +175,40 @@ test('the Monthly tab opens on the month of the latest due week, never on an emp
   assert.equal(at('2027-01-02'), '2026-12') // due week Dec 21 - 27
   assert.equal(at('2027-01-05'), '2026-12') // due week Dec 28 - Jan 3 has 4 days in December
   assert.equal(at('2027-01-12'), '2027-01') // due week Jan 4 - 10
+})
+
+test('a legacy row lands in the month of the Monday week it is saved under', () => {
+  // Sunday Sep 27, 2026: its Wednesday is Sep 30, but it is saved under the
+  // Monday week of Sep 28, whose Thursday is Oct 1, an October week.
+  assert.equal(spendWeekKey('2026-09-27'), '2026-09-28')
+  assert.equal(spendWeekMonth('2026-09-27'), '2026-10')
+  assert.ok(spendMonthWeeks('2026-10').includes(spendWeekKey('2026-09-27')))
+  assert.deepEqual(spendInMonth([row('2026-09-27', 1, 10)], '2026-09'), [])
+  // Every weekday of 2026 agrees with its Monday week.
+  for (let day = new Date('2026-01-01T12:00:00'); day.getFullYear() === 2026; day.setDate(day.getDate() + 1)) {
+    const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
+    assert.ok(spendMonthWeeks(spendWeekMonth(key)).includes(spendWeekKey(key)), key)
+  }
+})
+
+test('the Analytics monthly chart uses the Monthly tab month rule', () => {
+  const entries = [
+    row('2026-10-26', 1, 10), row('2026-11-02', 2, 10), row('2026-11-09', 2, 10),
+    row('2026-11-16', 2, 10), row('2026-11-23', 2, 10), row('2026-11-30', 5, 10),
+    row('2026-12-07', 1, 10, 'other'),
+  ]
+  const period = { start: '2026-10-01', end: '2026-12-06' }
+  const points = spendCalendarTrend(entries, period, 'month')
+  assert.deepEqual(points.map(point => point.key), ['2026-10', '2026-11', '2026-12'])
+  const [oct, nov, dec] = points
+  assert.equal(oct.entries, 1)
+  assert.equal(nov.entries, 4) // Nov 30 is a December week
+  assert.equal(nov.share, summarizeSpend(spendInMonth(entries, '2026-11')).share)
+  assert.equal(dec.entries, 1) // Dec 7 is after the period end
+  assert.equal(dec.ddu, 5)
+  assert.equal(nov.fullLabel, 'November 2026')
+  // Yearly: Dec 29, 2025 – Jan 4, 2026 is a 2026 week.
+  const yearly = spendCalendarTrend([row('2025-12-29', 1, 4), row('2025-12-22', 1, 4)], { start: '2025-12-01', end: '2026-01-31' }, 'year')
+  assert.deepEqual(yearly.map(point => [point.key, point.entries]), [['2025', 1], ['2026', 1]])
+  assert.deepEqual(spendCalendarTrend(entries, { start: '2026-12-01', end: '2026-11-01' }), [])
 })
