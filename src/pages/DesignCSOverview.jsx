@@ -238,7 +238,7 @@ function WorkloadSection({ title, subtitle, people, allocations, type, unassigne
           <h2>{title}</h2>
           <p>{subtitle}</p>
         </div>
-        <span>{people.length} people</span>
+        <span>{people.length} {people.length === 1 ? 'person' : 'people'}</span>
       </div>
       {isAccountRole
         ? <UnassignedWorkloads allocations={unassigned} type={type} neutral heading={`${unassigned.length} active client${unassigned.length === 1 ? '' : 's'} without one`} hint={onDragStart ? 'Not every client buys this service. Drag one onto a teammate to assign it.' : 'Not every client buys this service.'} onSelect={onSelect} onDragStart={onDragStart} onDragEnd={onDragEnd}/>
