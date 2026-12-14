@@ -613,7 +613,7 @@ export default function ClientRoster() {
         <div className="flex items-center justify-between" style={{flexWrap:'wrap',gap:10}}>
           <div>
             <h1 className="page-title">Client Roster</h1>
-            <p className="page-subtitle">Single source of truth — drives Spend Tracker, Change Log, and all dashboards</p>
+            <p className="page-subtitle">Single source of truth — drives Spend Tracker and all dashboards</p>
           </div>
           <button className="btn btn-primary btn-sm" onClick={()=>setShowAdd(true)}>
             <Plus size={14}/> Add Client
