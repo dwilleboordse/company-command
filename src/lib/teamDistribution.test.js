@@ -43,7 +43,8 @@ test('media buyers and email marketers get one card each with their live clients
   assert.deepEqual(teams.media_buyer.unassignedClients, [])
 
   assert.deepEqual(teams.email_marketer.people.map(person => [person.display_name, person.capacityLabel]), [['Elish', '1 client']])
-  assert.deepEqual(teams.email_marketer.unassignedClients.map(item => item.client_name_snapshot), ['Boostiva', 'Customlove'])
+  // Email lists only clients that have an email person (Vanessa 15 Dec 2026), never the clients without one.
+  assert.deepEqual(teams.email_marketer.unassignedClients, [])
 })
 
 test('before the email_ids column exists the Email section is empty and nothing crashes', () => {

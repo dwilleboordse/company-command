@@ -9,8 +9,10 @@ export const LEGACY_TEAM_DISTRIBUTION_PATH = '/design-cs'
 // Media buyers and email are counted by client, not by concepts. design_cs_capacity_settings and
 // design_cs_people only know CS, editor, designer and UGC, so these roles have no limit and no utilization.
 export const ACCOUNT_TEAM_ROLES = [
-  { key: 'media_buyer', field: 'mb_ids', position: 'media_buyer', title: 'Media buyers', singular: 'media buyer' },
-  { key: 'email_marketer', field: 'email_ids', position: 'email_marketer', title: 'Email', singular: 'email marketer' },
+  { key: 'media_buyer', field: 'mb_ids', position: 'media_buyer', title: 'Media buyers', singular: 'media buyer', listsUnassigned: true },
+  // Vanessa 15 Dec 2026: email is an add-on most clients don't buy, so the section shows only clients that have
+  // an email person. New email clients get one through the Client Roster's Email picker.
+  { key: 'email_marketer', field: 'email_ids', position: 'email_marketer', title: 'Email', singular: 'email marketer', listsUnassigned: false },
 ]
 
 export const ACCOUNT_TEAM_FIELDS = ACCOUNT_TEAM_ROLES.map(role => role.field)
@@ -64,7 +66,7 @@ export function buildAccountTeamWorkloads({ clients = [], profiles = [] }) {
         }
       })
 
-    const unassignedClients = liveClients
+    const unassignedClients = !role.listsUnassigned ? [] : liveClients
       .filter(client => !parseIds(client[role.field]).length)
       .map(client => ({ id: `${role.key}:${client.id}`, client_id: client.id, client_name_snapshot: client.name || '' }))
       .sort((a, b) => a.client_name_snapshot.localeCompare(b.client_name_snapshot))

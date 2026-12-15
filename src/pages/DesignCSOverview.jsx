@@ -801,7 +801,9 @@ export default function TeamDistribution() {
                   title={team.title}
                   subtitle={team.key === 'email_marketer' && !emailReady
                     ? 'Email assignment is not switched on yet: the Client Roster gets its Email picker after the database update.'
-                    : `Clients per ${team.singular} from the Client Roster. A client shared by two people counts as 0.5 each. No capacity limit is set for this role, so there is no utilization bar.`}
+                    : team.listsUnassigned
+                      ? `Clients per ${team.singular} from the Client Roster. A client shared by two people counts as 0.5 each. No capacity limit is set for this role, so there is no utilization bar.`
+                      : `Only clients with email services. Add one with the Email picker on the Client Roster. A client shared by two people counts as 0.5 each. No capacity limit is set for this role.`}
                   people={team.people}
                   allocations={monthAllocations}
                   unassignedClients={team.key === 'email_marketer' && !emailReady ? [] : team.unassignedClients}
