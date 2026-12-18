@@ -21,10 +21,17 @@ test('groups people into the six teams in order', () => {
   assert.deepEqual(chart.sections.map(item => item.key), ['leadership', 'operations', 'strategy', 'growth', 'production', 'engineering'])
   assert.deepEqual(ids(section(chart, 'leadership').people), ['ceo'])
   assert.deepEqual(ids(section(chart, 'operations').people), ['ops'])
-  assert.deepEqual(ids(section(chart, 'strategy').people), ['cs', 'head'])
+  assert.deepEqual(ids(section(chart, 'strategy').people), ['head', 'cs'])
   assert.deepEqual(ids(section(chart, 'growth').people), ['mb'])
   assert.deepEqual(ids(section(chart, 'production').people), ['ed'])
   assert.deepEqual(ids(section(chart, 'engineering').people), ['ai'])
+})
+
+test('department leads are marked and listed first in their team', () => {
+  const chart = buildOrgChart(people, [])
+  const leads = chart.sections.flatMap(item => item.people).filter(item => item.isLead).map(item => item.profile.id)
+  assert.deepEqual(leads, ['ceo', 'ops', 'head'])
+  assert.deepEqual(ids(section(chart, 'strategy').people), ['head', 'cs'])
 })
 
 test('a person appears once, in the first team that matches', () => {

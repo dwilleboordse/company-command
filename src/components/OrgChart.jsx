@@ -14,11 +14,12 @@ export default function OrgChart({ profiles, clients, showUnassigned = true }) {
         <section className="org-level" key={section.key}>
           <div className="org-level-label"><span>{section.label}</span><small>{section.people.length}</small></div>
           <div className="org-people-grid">
-            {section.people.map(({ profile, clients: assigned }) => (
-              <article className="org-person-card" key={profile.id}>
+            {section.people.map(({ profile, clients: assigned, isLead }) => (
+              <article className={`org-person-card${isLead ? ' is-lead' : ''}`} key={profile.id}>
                 <div className="org-person-heading">
                   <div className="planning-avatar">{initials(profile.full_name)}</div>
                   <div><strong>{profile.full_name}</strong><span>{roleLabel(profile.position || profile.role)}</span></div>
+                  {isLead && <span className="org-lead-badge">Lead</span>}
                   <span className="org-count">{assigned.length}</span>
                 </div>
                 <div className="client-chip-list compact">

@@ -251,6 +251,8 @@
 .org-person-heading strong { font-size: 11px; }
 .org-person-heading span { color: var(--text-muted); font-size: 9px; }
 .org-person-heading .org-count { width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; border-radius: 50%; background: var(--bg); color: var(--text-secondary); font: 700 9px var(--font-mono); }
+.org-person-card.is-lead { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent), var(--shadow-xs); }
+.org-person-heading .org-lead-badge { flex: 0 0 auto; padding: 3px 7px; border-radius: 999px; background: var(--accent); color: #fff; font: 700 9px var(--font-mono); text-transform: uppercase; }
 .org-connector { position: absolute; left: 112px; bottom: -16px; z-index: 1; color: var(--text-muted); transform: rotate(90deg); }
 .unassigned-clients-card { margin-top: 6px; padding: 13px; }
 .unassigned-clients-card > div:first-child { display: flex; align-items: center; gap: 7px; margin-bottom: 9px; color: var(--amber); font-size: 11px; }

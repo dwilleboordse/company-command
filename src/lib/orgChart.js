@@ -1,4 +1,4 @@
-import { isCreativeStrategist } from './creativeStrategyRoles.js'
+import { isCreativeStrategist, isHeadOfCreativeStrategy } from './creativeStrategyRoles.js'
 import { ACCOUNT_TEAM_FIELDS } from './teamDistribution.js'
 import { parseIds } from './workforcePlanning.js'
 
@@ -15,6 +15,9 @@ export const ORG_SECTIONS = [
   { key: 'engineering', label: 'AI Engineering', match: profile => profile.position === 'ai_engineer' },
 ]
 
+// Department leads the CCC records today. Growth, Production and AI Engineering have no lead position yet.
+export const isDepartmentLead = profile => profile.role === 'ceo' || profile.position === 'ops_manager' || isHeadOfCreativeStrategy(profile)
+
 // Sections that never carry clients, so an empty client list is normal there.
 export const NO_CLIENT_SECTIONS = new Set(['leadership', 'operations'])
 
@@ -27,7 +30,8 @@ export function buildOrgChart(profiles = [], clients = []) {
   const sections = ORG_SECTIONS.map(({ key, label, match }) => {
     const people = profiles
       .filter(profile => !placed.has(profile.id) && match(profile))
-      .map(profile => ({ profile, clients: clientsFor(profile) }))
+      .map(profile => ({ profile, clients: clientsFor(profile), isLead: isDepartmentLead(profile) }))
+      .sort((a, b) => Number(b.isLead) - Number(a.isLead))
     people.forEach(({ profile }) => placed.add(profile.id))
     return { key, label, people }
   })
