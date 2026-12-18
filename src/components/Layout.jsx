@@ -47,6 +47,7 @@ export default function Layout() {
         <nav className="sidebar-nav">
           <p className="nav-section-label">Overview</p>
           <NavLink to="/" end className={nl}><LayoutDashboard size={16}/> Dashboard</NavLink>
+          <NavLink to="/org-chart" className={nl}><Network size={16}/> Org Chart</NavLink>
 
           <p className="nav-section-label">Performance</p>
           <NavLink to="/okrs" className={nl}><Target size={16}/> OKRs</NavLink>

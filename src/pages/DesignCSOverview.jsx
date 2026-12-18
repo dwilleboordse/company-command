@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, AlertTriangle, BriefcaseBusiness, CheckCircle2, ChevronRight, Copy, GripVertical, LayoutDashboard, LockKeyhole, Network, Pencil, Plus, Users, X } from 'lucide-react'
+import { Activity, AlertTriangle, BriefcaseBusiness, CheckCircle2, Copy, GripVertical, LayoutDashboard, LockKeyhole, Network, Pencil, Plus, Users, X } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import { loadDesignCsData, persistVirtualPeople } from '../lib/designCsData'
-import { buildAllocationSnapshot, buildRosterAllocations, buildWorkloads, formatMonth, initials, nextMonthStart, parseIds, roleLabel, statusMeta } from '../lib/workforcePlanning'
+import { buildAllocationSnapshot, buildRosterAllocations, buildWorkloads, formatMonth, initials, nextMonthStart, parseIds, statusMeta } from '../lib/workforcePlanning'
 import ClientPackageFields from '../components/ClientPackageFields'
+import OrgChart from '../components/OrgChart'
 import { formatCreatorTarget, packageFormValues, packagePayload, validateClientPackage } from '../lib/clientPackage'
 import { guardClientFields, planAssignmentChange } from '../lib/allocationAssignments'
-import { isCreativeStrategist } from '../lib/creativeStrategyRoles'
-import { ACCOUNT_TEAM_FIELDS, accountTeamsByKey, buildAccountTeamWorkloads, hasEmailAssignments, TEAM_DISTRIBUTION_TITLE } from '../lib/teamDistribution'
+import { accountTeamsByKey, buildAccountTeamWorkloads, hasEmailAssignments, TEAM_DISTRIBUTION_TITLE } from '../lib/teamDistribution'
 import './WorkforcePlanning.css'
 
 const WORKLOAD_DRAG_MIME = 'application/x-company-command-client'
@@ -510,60 +510,6 @@ function AllocationTable({ allocations, peopleByKey, profileNames, onEdit, isLiv
           </tbody>
         </table>
       </div>
-    </div>
-  )
-}
-
-function OrgChart({ profiles, clients }) {
-  const activeClients = clients.filter(client => client.is_active !== false && !client.is_archived)
-  const clientsFor = profile => activeClients.filter(client => {
-    const assignmentKeys = ['cs_ids', 'editor_ids', 'designer_ids', 'ugc_ids', ...ACCOUNT_TEAM_FIELDS]
-    return assignmentKeys.some(key => parseIds(client[key]).includes(profile.id)) || client.assigned_cs_id === profile.id
-  })
-  const sections = [
-    { key: 'leadership', label: 'Leadership', people: profiles.filter(profile => profile.role === 'ceo' || (profile.role === 'management' && profile.position === 'management')) },
-    { key: 'operations', label: 'Operations', people: profiles.filter(profile => ['ops_manager', 'ops_assistant'].includes(profile.position)) },
-    { key: 'strategy', label: 'Creative Strategy', people: profiles.filter(isCreativeStrategist) },
-    { key: 'growth', label: 'Growth', people: profiles.filter(profile => ['media_buyer', 'email_marketer'].includes(profile.position)) },
-    { key: 'production', label: 'Production', people: profiles.filter(profile => ['editor', 'designer', 'ugc_manager'].includes(profile.position)) },
-    { key: 'engineering', label: 'AI Engineering', people: profiles.filter(profile => profile.position === 'ai_engineer') },
-  ]
-  const assignedIds = new Set(activeClients.filter(client => ['cs_ids', 'editor_ids', 'designer_ids', 'ugc_ids', ...ACCOUNT_TEAM_FIELDS].some(key => parseIds(client[key]).length)).map(client => client.id))
-
-  return (
-    <div className="org-chart">
-      {sections.map((section, index) => (
-        <section className="org-level" key={section.key}>
-          <div className="org-level-label"><span>{section.label}</span><small>{section.people.length}</small></div>
-          <div className="org-people-grid">
-            {section.people.map(profile => {
-              const assigned = clientsFor(profile)
-              return (
-                <article className="org-person-card" key={profile.id}>
-                  <div className="org-person-heading">
-                    <div className="planning-avatar">{initials(profile.full_name)}</div>
-                    <div><strong>{profile.full_name}</strong><span>{roleLabel(profile.position || profile.role)}</span></div>
-                    <span className="org-count">{assigned.length}</span>
-                  </div>
-                  <div className="client-chip-list compact">
-                    {assigned.slice(0, 6).map(client => <span key={client.id}>{client.name}</span>)}
-                    {assigned.length > 6 && <span>+{assigned.length - 6} more</span>}
-                    {!assigned.length && !['leadership', 'operations'].includes(section.key) && <em>No clients assigned</em>}
-                  </div>
-                </article>
-              )
-            })}
-          </div>
-          {index < sections.length - 1 && <div className="org-connector"><ChevronRight size={14}/></div>}
-        </section>
-      ))}
-      <section className="card unassigned-clients-card">
-        <div><AlertTriangle size={16}/><strong>Clients without a delivery team</strong></div>
-        <div className="client-chip-list">
-          {activeClients.filter(client => !assignedIds.has(client.id)).map(client => <span key={client.id}>{client.name}</span>)}
-          {activeClients.every(client => assignedIds.has(client.id)) && <em>Every active client has at least one assignment.</em>}
-        </div>
-      </section>
     </div>
   )
 }
