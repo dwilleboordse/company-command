@@ -10,6 +10,7 @@ import { fetchAllRows } from '../lib/reportingData'
 import { healthDueWeek } from '../lib/healthWeekly'
 import { dubaiDay } from '../lib/q4Cycle'
 import { formatSpendMoney } from '../lib/spendAnalytics'
+import { rollUpSpendEntries } from '../lib/spendSubAccounts'
 import {
   graduationChecks, incubatorMonthLabel, incubatorRoster, latestLogged, taskProgress, weeklyTimeline,
 } from '../lib/incubator'
@@ -47,10 +48,10 @@ const isMissingTable = error => ['PGRST205', '42P01'].includes(error?.code)
 
 async function loadIncubator() {
   const results = await Promise.all([
-    fetchAllRows(() => supabase.from('clients').select('id,name,is_active,is_archived,created_at').order('name').order('id')),
+    fetchAllRows(() => supabase.from('clients').select('id,name,is_active,is_archived,created_at,spend_sub_accounts').order('name').order('id')),
     fetchAllRows(() => supabase.from('client_churn_profiles').select('client_id,engagement_start').order('client_id')),
     fetchAllRows(() => supabase.from('client_health_entries').select('client_id,week_start,churn_risk,communication,notes').order('week_start', { ascending: false }).order('id')),
-    fetchAllRows(() => supabase.from('spend_entries').select('client_id,week_start,ddu_spend,total_spend').order('week_start', { ascending: false }).order('id')),
+    fetchAllRows(() => supabase.from('spend_entries').select('id,client_id,week_start,sub_account,ddu_spend,total_spend').order('week_start', { ascending: false }).order('id')),
     fetchAllRows(() => supabase.from('client_incubator').select('*').order('client_id')),
     fetchAllRows(() => supabase.from('client_goals').select('*').order('created_at').order('id')),
     fetchAllRows(() => supabase.from('client_actions').select('*').order('created_at').order('id')),
@@ -66,7 +67,8 @@ async function loadIncubator() {
   const failed = results.find(result => result.error)
   if (failed) throw new Error(failed.error.message)
   const [clients, profiles, health, spend, memberships, goals, actions, tasks] = results.map(result => result.data)
-  return { clients, profiles, health, spend, memberships, goals, actions, tasks, missingTables }
+  // One spend entry per client and week: sub-account rows are summed (spendSubAccounts.js).
+  return { clients, profiles, health, spend: rollUpSpendEntries(spend, clients), memberships, goals, actions, tasks, missingTables }
 }
 
 function Badge({ color, bg, children }) {

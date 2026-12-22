@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import { getClientStrategistIds, getClientStrategistNames } from '../lib/clientAssignments'
@@ -10,6 +10,7 @@ import { fetchSpendData } from '../lib/spendData'
 import { formatSpendMoney, isActiveSpendClient, lastCompletedSpendWeek, shiftSpendWeek, spendInPeriod, spendNumber, spendShare, spendStatus, summarizeSpend, SPEND_PLATFORMS } from '../lib/spendAnalytics'
 import { weekLabel } from '../lib/dates'
 import { currentSpendMonth, latestDueSpendMonth, formatShareChange, monthlyShareTrend, shiftSpendMonth, spendInMonth, spendMonthCoverage, spendMonthLabel, spendMonthWeeks, spendWeekKey, weeklyShareTrend } from '../lib/spendTrends'
+import { hasSpendSubAccounts, parseSubAccountInput, spendSubAccounts, subAccountName, subAccountOf, subAccountSummaries } from '../lib/spendSubAccounts'
 import SpendAnalytics, { SpendKpi } from '../components/SpendAnalytics'
 import SpendLogModal from '../components/SpendLogModal'
 import SpendLeaderboard from '../components/SpendLeaderboard'
@@ -35,6 +36,8 @@ export default function SpendTracker() {
   const [strategist, setStrategist] = useState('all')
   const [status, setStatus] = useState('all')
   const [expanded, setExpanded] = useState(null)
+  const [openSplits, setOpenSplits] = useState(() => new Set())
+  const toggleSplit = id => setOpenSplits(current => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next })
   const [logging, setLogging] = useState(null)
   const [updating, setUpdating] = useState(null)
   const lastDueWeek = lastCompletedSpendWeek()
@@ -110,10 +113,15 @@ export default function SpendTracker() {
         <p className="spend-note">Totals reflect active clients matching the search and strategist filters, before the status filter. Zero spend counts as logged; missing or incomplete entries do not. {monthly ? 'A week counts in the month that holds most of its days (its Thursday), so a week that crosses two months is counted once. A client counts when it has at least one complete weekly entry. Trend compares this month’s DDU share with the previous month’s, in percentage points.' : 'Trend compares this week’s DDU share with the client’s previous logged week that had spend, in percentage points (13.3% → 15.3% = ▲ +2.0 pts).'}</p>
         {monthly && <div className="spend-month-weeks"><strong>Weeks in {spendMonthLabel(month)}:</strong> {monthWeeks.map(monthWeek => <span key={monthWeek}>{weekLabel(monthWeek)}{monthWeek === currentWeek ? ' (in progress)' : monthWeek > currentWeek ? ' (upcoming)' : ''}</span>)}</div>}
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}><div className="table-wrap"><table className="spend-table"><thead><tr><th>Client / strategist</th><th>DDU spend</th><th>Total spend</th><th>DDU share</th><th>{monthly ? 'Trend vs last month' : 'Trend vs last week'}</th><th>Status</th><th>Actions</th></tr></thead><tbody>{visibleRows.map(row => <Fragment key={row.client.id}><tr>
-          <td><button className="spend-client-link" aria-expanded={expanded === row.client.id} onClick={() => setExpanded(expanded === row.client.id ? null : row.client.id)}>{row.client.name}</button><div className="spend-kpi-detail">{getClientStrategistNames(row.client, data.members).join(', ') || 'No strategist assigned'}</div></td>
-          <td className="spend-money">{formatSpendMoney(row.ddu)}</td><td className="spend-money">{formatSpendMoney(row.total)}</td><td className="spend-money">{row.share === null ? '—' : `${row.share.toFixed(1)}%`}</td><td><ShareTrend trend={row.trend} previousLabel={monthly ? spendMonthLabel(row.trend.previousMonth) : row.trend.previousWeek && weekLabel(row.trend.previousWeek)} grain={monthly ? 'month' : 'week'} /></td><td><span className="spend-chip" style={{ color: row.incomplete ? 'var(--text-muted)' : spendStatus(row.share).color, background: row.incomplete ? 'var(--bg)' : spendStatus(row.share).bg }}>{!row.entries ? 'Not logged' : row.incomplete ? 'Incomplete log' : row.total === 0 ? 'Zero spend logged' : spendStatus(row.share).label}</span>{monthly && <MonthCoverage coverage={row.coverage} incomplete={row.incomplete} />}</td>
-          <td><div className="spend-actions">{!monthly && canLogClient(row.client) && <button className={`btn btn-sm ${row.entries ? 'btn-ghost' : 'btn-primary'}`} onClick={() => setLogging({ client: row.client, existing: row.periodEntries[0], weekStart: week })}>{row.entries ? 'Edit' : 'Log spend'}</button>}<button className="btn btn-ghost btn-sm" onClick={() => setExpanded(expanded === row.client.id ? null : row.client.id)}>History</button>{canManage && <button className="btn btn-ghost btn-sm" title={`Pause ${row.client.name}`} disabled={!!updating} onClick={() => pauseClient(row.client, true)}><Pause size={12} /></button>}</div></td>
-        </tr>{expanded === row.client.id && <tr><td colSpan={7} style={{ padding: 0 }}><SpendHistory client={row.client} entries={row.history} onLog={canLogClient(row.client) ? setLogging : undefined} month={monthly ? { label: spendMonthLabel(month), weeks: monthWeeks, currentWeek } : null} /></td></tr>}</Fragment>)}{!visibleRows.length && <tr><td colSpan={7} className="spend-empty">No clients match these filters.</td></tr>}</tbody></table></div></div>
+          <td><button className="spend-client-link" aria-expanded={expanded === row.client.id} onClick={() => setExpanded(expanded === row.client.id ? null : row.client.id)}>{row.client.name}</button><div className="spend-kpi-detail">{getClientStrategistNames(row.client, data.members).join(', ') || 'No strategist assigned'}</div>{hasSpendSubAccounts(row.client) && <button className="spend-split-toggle" aria-expanded={openSplits.has(row.client.id)} onClick={() => toggleSplit(row.client.id)}><ChevronDown size={12} />{spendSubAccounts(row.client).join(' · ')}</button>}</td>
+          <td className="spend-money">{formatSpendMoney(row.ddu)}</td><td className="spend-money">{formatSpendMoney(row.total)}</td><td className="spend-money">{row.share === null ? '—' : `${row.share.toFixed(1)}%`}</td><td><ShareTrend trend={row.trend} previousLabel={monthly ? spendMonthLabel(row.trend.previousMonth) : row.trend.previousWeek && weekLabel(row.trend.previousWeek)} grain={monthly ? 'month' : 'week'} /></td><td><span className="spend-chip" style={{ color: row.incomplete ? 'var(--text-muted)' : spendStatus(row.share).color, background: row.incomplete ? 'var(--bg)' : spendStatus(row.share).bg }}>{!row.entries ? 'Not logged' : row.incomplete ? 'Incomplete log' : row.total === 0 ? 'Zero spend logged' : spendStatus(row.share).label}</span>{!monthly && !!row.periodEntries[0]?.missingSubAccounts?.length && <div className="spend-kpi-detail">Missing: {row.periodEntries[0].missingSubAccounts.join(', ')}</div>}{monthly && <MonthCoverage coverage={row.coverage} incomplete={row.incomplete} />}</td>
+          <td><div className="spend-actions">{!monthly && canLogClient(row.client) && <button className={`btn btn-sm ${row.entries ? 'btn-ghost' : 'btn-primary'}`} onClick={() => setLogging({ client: row.client, existing: row.periodEntries[0], weekStart: week })}>{!row.entries ? 'Log spend' : row.incomplete ? 'Complete log' : 'Edit'}</button>}<button className="btn btn-ghost btn-sm" onClick={() => setExpanded(expanded === row.client.id ? null : row.client.id)}>History</button>{canManage && <button className="btn btn-ghost btn-sm" title={`Pause ${row.client.name}`} disabled={!!updating} onClick={() => pauseClient(row.client, true)}><Pause size={12} /></button>}</div></td>
+        </tr>{openSplits.has(row.client.id) && subAccountSummaries(row.client, row.periodEntries).map(line => <tr key={`split:${line.subAccount}`} className="spend-split-row">
+          <td><span className="spend-split-name">↳ {subAccountName(line.subAccount)}</span></td>
+          <td className="spend-money">{formatSpendMoney(line.ddu)}</td><td className="spend-money">{formatSpendMoney(line.total)}</td><td className="spend-money">{line.share === null ? '—' : `${line.share.toFixed(1)}%`}</td><td />
+          <td><span className="spend-chip" style={{ color: !line.complete ? 'var(--text-muted)' : spendStatus(line.share).color, background: !line.complete ? 'var(--bg)' : spendStatus(line.share).bg }}>{!line.entries ? 'Not logged' : !line.complete ? 'Incomplete log' : line.total === 0 ? 'Zero spend logged' : spendStatus(line.share).label}</span>{monthly && <div className="spend-kpi-detail">{line.completeEntries} {line.completeEntries === 1 ? 'week' : 'weeks'} logged</div>}</td>
+          <td>{!monthly && canLogClient(row.client) && <button className={`btn btn-sm ${line.entries ? 'btn-ghost' : 'btn-primary'}`} onClick={() => setLogging({ client: row.client, existing: row.periodEntries[0], weekStart: week, subAccount: line.subAccount })}>{line.entries ? 'Edit' : 'Log spend'}</button>}</td>
+        </tr>)}{expanded === row.client.id && <tr><td colSpan={7} style={{ padding: 0 }}><SpendHistory client={row.client} entries={row.history} onLog={canLogClient(row.client) ? setLogging : undefined} month={monthly ? { label: spendMonthLabel(month), weeks: monthWeeks, currentWeek } : null} onClientSaved={canManage ? load : undefined} /></td></tr>}</Fragment>)}{!visibleRows.length && <tr><td colSpan={7} className="spend-empty">No clients match these filters.</td></tr>}</tbody></table></div></div>
         {!!pausedClients.length && <details className="card spend-paused" style={{ padding: 0 }}><summary>Paused / past clients ({pausedClients.length})</summary><p className="spend-note" style={{ padding: '0 16px' }}>Hidden from active logging totals. History is preserved and included in Analytics when current + past clients are selected.</p><div className="table-wrap"><table className="spend-table"><thead><tr><th>Client</th><th>Last logged</th><th>Saved entries</th><th>Actions</th></tr></thead><tbody>{pausedClients.map(client => {
           const history = data.entries.filter(entry => entry.client_id === client.id)
           return <Fragment key={client.id}><tr><td>{client.name}<div className="spend-kpi-detail">{getClientStrategistNames(client, data.members).join(', ') || 'Unassigned'}</div></td><td>{history[0] ? weekLabel(history[0].week_start) : 'No entries'}</td><td>{history.length}</td><td><div className="spend-actions"><button className="btn btn-ghost btn-sm" onClick={() => setExpanded(expanded === client.id ? null : client.id)}>History</button>{canManage && <button className="btn btn-ghost btn-sm" disabled={!!updating} onClick={() => pauseClient(client, false)}><Play size={12} />{updating === client.id ? 'Updating…' : 'Unpause'}</button>}</div></td></tr>{expanded === client.id && <tr><td colSpan={4} style={{ padding: 0 }}><SpendHistory client={client} entries={history} /></td></tr>}</Fragment>
@@ -147,11 +155,14 @@ function MonthCoverage({ coverage, incomplete }) {
 
 function SpendHistoryRow({ client, entry, onLog }) {
   return <tr>
-    <td>{weekLabel(entry.week_start)}<div className="spend-kpi-detail">{entry.week_start.slice(0, 4)}</div></td>
+    <td>{weekLabel(entry.week_start)}<div className="spend-kpi-detail">{entry.week_start.slice(0, 4)}</div>{!!entry.missingSubAccounts?.length && <div className="spend-kpi-detail">Missing: {entry.missingSubAccounts.join(', ')}</div>}</td>
     <td>{formatSpendMoney(entry.ddu_spend)}</td><td>{formatSpendMoney(entry.total_spend)}</td>
     <td>{spendShare(entry) === null ? '—' : `${spendShare(entry).toFixed(1)}%`}</td>
     <td style={{ whiteSpace: 'normal', minWidth: 220 }}>
-      <div>{entry.notes || 'No notes'}</div>
+      <div style={{ whiteSpace: 'pre-line' }}>{entry.notes || 'No notes'}</div>
+      {entry.parts && <details className="spend-platform-history" open><summary>Sub-accounts</summary>
+        <table><thead><tr><th>Sub-account</th><th>DDU spend</th><th>Total spend</th><th>Share</th>{onLog && <th />}</tr></thead><tbody>{entry.parts.map(part => <tr key={part.id}><td>{subAccountName(subAccountOf(part))}</td><td>{formatSpendMoney(part.ddu_spend)}</td><td>{formatSpendMoney(part.total_spend)}</td><td>{spendShare(part) === null ? '—' : `${spendShare(part).toFixed(1)}%`}</td>{onLog && <td><button className="btn btn-ghost btn-sm" onClick={() => onLog({ client, existing: entry, weekStart: entry.week_start, subAccount: subAccountOf(part) })}>Edit</button></td>}</tr>)}</tbody></table>
+      </details>}
       <details className="spend-platform-history"><summary>Platform breakdown</summary>
         {SPEND_PLATFORMS.some(platform => spendNumber(entry[platform.key]) !== null || spendNumber(entry[platform.totalKey]) !== null) ? <>
           <table><thead><tr><th>Platform</th><th>DDU spend</th><th>Total spend</th></tr></thead><tbody>{SPEND_PLATFORMS.map(platform => <tr key={platform.key}><td>{platform.label}</td><td>{formatSpendMoney(entry[platform.key])}</td><td>{formatSpendMoney(entry[platform.totalKey])}</td></tr>)}</tbody></table>
@@ -172,13 +183,16 @@ function SpendHistoryTable({ onLog, children }) {
 
 // In the Monthly overview the history opens on the selected month's weeks,
 // including the ones nobody logged, with every saved week one click away.
-function SpendHistory({ client, entries, onLog, month = null }) {
+function SpendHistory({ client, entries, onLog, month = null, onClientSaved }) {
   const allWeeks = <SpendHistoryTable onLog={onLog}>{entries.map(entry => <SpendHistoryRow key={entry.id} client={client} entry={entry} onLog={onLog} />)}</SpendHistoryTable>
+  const settings = onClientSaved && <SubAccountSettings client={client} onSaved={onClientSaved} />
   if (!month) return <div className="spend-history">
+    {settings}
     <h3 style={{ fontSize: 14, margin: '0 0 12px' }}>{client.name} · saved weekly history</h3>
     {!entries.length ? <p className="spend-note">No saved spend entries yet.</p> : allWeeks}
   </div>
   return <div className="spend-history">
+    {settings}
     <h3 style={{ fontSize: 14, margin: '0 0 12px' }}>{client.name} · weeks in {month.label}</h3>
     <SpendHistoryTable onLog={onLog}>{month.weeks.flatMap(monthWeek => {
       const saved = entries.filter(entry => spendWeekKey(entry.week_start) === monthWeek)
@@ -187,4 +201,40 @@ function SpendHistory({ client, entries, onLog, month = null }) {
     })}</SpendHistoryTable>
     {!!entries.length && <details className="spend-history-all"><summary>All saved weeks ({entries.length})</summary>{allWeeks}</details>}
   </div>
+}
+
+// Managers split a client into sub-accounts (e.g. one per country). Each is
+// logged on its own; the client row shows their sum.
+function SubAccountSettings({ client, onSaved }) {
+  const saved = spendSubAccounts(client)
+  const [text, setText] = useState(saved.join(', '))
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  async function save(event) {
+    event.preventDefault()
+    if (saving) return
+    setError(''); setMessage('')
+    let next
+    try { next = parseSubAccountInput(text) } catch (parseError) { setError(parseError.message); return }
+    const removed = saved.filter(name => !next.some(other => other.toLowerCase() === name.toLowerCase()))
+    if (removed.length && !confirm(`Remove ${removed.join(', ')} from ${client.name}? Spend already saved for ${removed.length === 1 ? 'it' : 'them'} stays in the client totals.`)) return
+    setSaving(true)
+    try {
+      const { data: updated, error: saveError } = await supabase.from('clients').update({ spend_sub_accounts: next }).eq('id', client.id).select('id,spend_sub_accounts').single()
+      if (saveError) throw saveError
+      if (!updated) throw new Error('Client was not updated. Check your edit permissions.')
+      setText(spendSubAccounts(updated).join(', '))
+      await onSaved()
+      setMessage(next.length ? 'Saved. Log each sub-account on its own from now on.' : 'Saved. This client is logged as one account again.')
+    } catch (saveError) { setError(`Sub-accounts could not be saved: ${saveError.message}`) }
+    finally { setSaving(false) }
+  }
+  return <form className="spend-sub-settings" onSubmit={save}>
+    <label className="spend-field">Sub-accounts (managers only)<input value={text} maxLength={400} placeholder="e.g. NL, DE · leave empty for one account" onChange={e => { setText(e.target.value); setMessage(''); setError('') }} /></label>
+    <button className="btn btn-ghost btn-sm" disabled={saving || text.trim() === saved.join(', ')}>{saving ? 'Saving…' : 'Save sub-accounts'}</button>
+    <p className="spend-note" style={{ margin: 0 }}>Separate names with commas. Each sub-account is logged on its own and the client total is their sum. A week counts as logged once every sub-account is.</p>
+    {message && <p className="spend-note" role="status" style={{ margin: 0 }}>{message}</p>}
+    {error && <p role="alert" className="spend-error" style={{ margin: 0 }}>{error}</p>}
+  </form>
 }

@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { getClientStrategistIds, getClientStrategistNames } from '../lib/clientAssignments'
 import { isCreativeStrategist } from '../lib/creativeStrategyRoles'
 import { formatSpendMoney, isCompleteSpendEntry, spendClientOptionLabels, spendShare, spendStatus, summarizeSpend } from '../lib/spendAnalytics'
+import { snapshotSpendEntries } from '../lib/spendSubAccounts'
 import { weekLabel } from '../lib/dates'
 import { canUseCreativeLeadership, canReviewCreativeLeadership, isCreativeLead, creativeLeadDueWeek, shiftCreativeLeadWeek, newClientReview, validateCreativeReview, validateCreativeReviewWeek, creativeClientNeedsAction, safeCreativeEvidenceUrl, CREATIVE_LEAD_FIRST_WEEK, CREATIVE_QUALITY_OPTIONS, CREATIVE_CHECK_OPTIONS, CREATIVE_GROWTH_OPTIONS, addBusinessDays } from '../lib/creativeLeadership'
 import { newCreativeResults, validateCreativeResults, summarizeCreativeResults, creativeResultsPeriod, creativeResultsBreakdown, winnerBenchmark } from '../lib/creativeLeadershipResults'
@@ -207,7 +208,7 @@ function WeeklyReview({ review, data, profile, busy, onDirty, mutate, onAddActio
   const rowById = new Map(rows.map(row => [row.client_id, row]))
   const snapshot = review.client_snapshot || []
   const frozen = readOnly || ['submitted', 'finalized'].includes(review.status)
-  const entries = (frozen ? review.spend_snapshot || [] : data.entries).filter(entry => entry.week_start === review.week_start)
+  const entries = (frozen ? snapshotSpendEntries(review.spend_snapshot, data.clients) : data.entries).filter(entry => entry.week_start === review.week_start)
   const clientIds = new Set(snapshot.map(client => client.id))
   const scopedSpend = entries.filter(entry => clientIds.has(entry.client_id))
   const spend = summarizeSpend(scopedSpend)

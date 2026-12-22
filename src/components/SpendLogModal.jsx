@@ -3,16 +3,35 @@ import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import { weekLabel } from '../lib/dates'
 import { buildSpendPayload, formatSpendMoney, spendFormValues, SPEND_PLATFORMS } from '../lib/spendAnalytics'
+import { spendPartFor, subAccountChoices, subAccountName, subAccountOf } from '../lib/spendSubAccounts'
 import './spend.css'
 
-export default function SpendLogModal({ client, existing, weekStart, onClose, onSave }) {
+// `entry` is the client's entry for the week as the views see it: a plain row,
+// or a summed entry whose `parts` are the sub-account rows (spendSubAccounts.js).
+// `subAccount` picks the part to open; by default the first one not logged yet.
+export default function SpendLogModal({ client, existing: entry, weekStart, subAccount: initialSubAccount, onClose, onSave }) {
   const { profile } = useAuth()
+  const choices = subAccountChoices(client, entry)
+  const split = choices.length > 1 || choices.some(Boolean)
+  // A week logged as a whole client before the split opens on that row, so
+  // nobody adds NL + DE on top of it by accident.
+  const [subAccount, setSubAccount] = useState(() => initialSubAccount ?? (entry && !entry.parts ? subAccountOf(entry)
+    : spendPartFor(entry, '') ? '' : choices.find(name => !spendPartFor(entry, name)) ?? choices[0] ?? ''))
+  const existing = spendPartFor(entry, subAccount)
+  const wholeClientRow = subAccount !== '' && !existing ? spendPartFor(entry, '') : null
+  // Edits keep the label the row was saved under (a later "nl" vs "NL" respelling must not add a second row).
+  const saveAs = existing ? subAccountOf(existing) : subAccount
   const [form, setForm] = useState(() => spendFormValues(existing || {}))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const set = (key, value) => setForm(current => ({ ...current, [key]: value }))
   let preview = null
-  try { preview = buildSpendPayload(form, { clientId: client.id, weekStart, enteredBy: profile?.id, existing }) } catch { /* Validation appears on save. */ }
+  try { preview = buildSpendPayload(form, { clientId: client.id, weekStart, enteredBy: profile?.id, existing, subAccount: saveAs }) } catch { /* Validation appears on save. */ }
+  function chooseSubAccount(next) {
+    setSubAccount(next)
+    setForm(spendFormValues(spendPartFor(entry, next) || {}))
+    setError('')
+  }
 
   async function save(event) {
     event.preventDefault()
@@ -20,9 +39,10 @@ export default function SpendLogModal({ client, existing, weekStart, onClose, on
     setError('')
     setSaving(true)
     try {
-      const payload = buildSpendPayload(form, { clientId: client.id, weekStart, enteredBy: profile?.id, existing })
+      if (wholeClientRow && !confirm(`This week already has a whole-client entry for ${client.name} (${formatSpendMoney(wholeClientRow.total_spend)} total). Logging ${subAccountName(subAccount)} as well adds to it. Continue?`)) { setSaving(false); return }
+      const payload = buildSpendPayload(form, { clientId: client.id, weekStart, enteredBy: profile?.id, existing, subAccount: saveAs })
       const { data, error: saveError } = await supabase.from('spend_entries')
-        .upsert(payload, { onConflict: 'client_id,week_start' }).select('id').single()
+        .upsert(payload, { onConflict: 'client_id,week_start,sub_account' }).select('id').single()
       if (saveError) throw saveError
       if (!data?.id) throw new Error('No entry was saved. Your account may not have permission.')
       await onSave?.()
@@ -34,9 +54,16 @@ export default function SpendLogModal({ client, existing, weekStart, onClose, on
 
   return <div className="modal-overlay" onClick={() => !saving && onClose()}>
     <div className="modal spend-log-modal" role="dialog" aria-modal="true" aria-labelledby="spend-log-title" onClick={e => e.stopPropagation()}>
-      <h2 id="spend-log-title" className="modal-title">{existing?.id ? 'Edit spend' : 'Log spend'} · {client.name}</h2>
+      <h2 id="spend-log-title" className="modal-title">{existing?.id ? 'Edit spend' : 'Log spend'} · {client.name}{split ? ` · ${subAccountName(subAccount)}` : ''}</h2>
       <p className="spend-note">Week of {weekLabel(weekStart)} · amounts in USD</p>
       <form onSubmit={save}>
+        {split && <label className="form-group spend-field">Sub-account
+          <select value={subAccount} disabled={saving} onChange={e => chooseSubAccount(e.target.value)}>
+            {choices.map(name => <option key={name} value={name}>{subAccountName(name)}{spendPartFor(entry, name) ? ' · saved' : ' · not logged'}</option>)}
+          </select>
+          <span className="spend-note" style={{ margin: '4px 0 0' }}>Log each sub-account on its own. The client total is the sum of its sub-accounts.</span>
+          {wholeClientRow && <span role="alert" className="spend-error" style={{ margin: '4px 0 0' }}>This week was logged for the whole client before it was split. Edit the whole-client entry instead, unless that amount excludes {subAccountName(subAccount)}.</span>}
+        </label>}
         <label className="form-group spend-field">Entry method
           <select value={form.mode} onChange={e => set('mode', e.target.value)}>
             <option value="totals">Totals only</option><option value="platforms">By platform</option>

@@ -6,6 +6,7 @@ import { getClientStrategistIds } from '../lib/clientAssignments'
 import { isCreativeStrategist } from '../lib/creativeStrategyRoles'
 import { countsAsCompletedPlanReview, planWeekStart } from '../lib/planReview'
 import { isCompleteSpendEntry, lastCompletedSpendWeek } from '../lib/spendAnalytics'
+import { rollUpSpendEntries } from '../lib/spendSubAccounts'
 import { ACCOUNTABILITY_COLUMNS as COLUMNS, WEEKLY_UPDATE_OPTIONS, isMonthlyType, leadReviewAccountabilityStatus, leadReviewWeekForAccountability, scoreLog, weeklyUpdateStatus, weeklyUpdatePatch } from '../lib/accountability'
 import { canUseCreativeLeadership } from '../lib/creativeLeadership'
 import { ChevronLeft, ChevronRight, Check, Minus } from 'lucide-react'
@@ -254,11 +255,11 @@ export default function Accountability() {
         supabase.from('profiles').select('id,full_name,position,role,is_active').eq('is_active', true).order('full_name'),
         supabase.from('accountability_logs').select('*').eq('week_start', selectedWeek),
         supabase.from('clients')
-          .select('id,name,cs_ids,assigned_cs_id,is_active,is_archived')
+          .select('id,name,cs_ids,assigned_cs_id,is_active,is_archived,spend_sub_accounts')
           .eq('is_active', true)
           .or('is_archived.is.null,is_archived.eq.false'),
         supabase.from('spend_entries')
-          .select('client_id,week_start,total_spend,ddu_spend')
+          .select('id,client_id,week_start,sub_account,total_spend,ddu_spend')
           .eq('week_start', spendWeek),
         supabase.from('hundred_day_plan_weekly_pulses')
           .select('user_id,week_start,submitted_at,locked_at')
@@ -280,7 +281,8 @@ export default function Accountability() {
       ;(logResult.data || []).forEach(l => { map[l.user_id] = l })
       setLogs(map)
       setClients((clientResult.data || []).filter(client => client.is_active === true && client.is_archived !== true))
-      setSpendEntries(spendResult.data || [])
+      // A client split into sub-accounts counts as logged once every sub-account is.
+      setSpendEntries(rollUpSpendEntries(spendResult.data || [], clientResult.data || []))
       setLeadReviews(leadReviewResult.data || [])
       setLeadReviewError(Boolean(leadReviewResult.error))
       // Preserve legacy completion history; new weekly reviews count only once finalized.

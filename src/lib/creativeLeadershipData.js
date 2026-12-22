@@ -1,6 +1,7 @@
 import { supabase } from './supabase'
 import { fetchAllRows } from './reportingData'
 import { persistCreativeRecord } from './creativeLeadershipPersistence.js'
+import { rollUpSpendEntries } from './spendSubAccounts.js'
 import { CREATIVE_LEAD_EVENT, creativeActionPayload, validateCreativeAction, validateCreativeCoaching, validateCreativeReviewWeek } from './creativeLeadership'
 
 const notify = () => { if (typeof window !== 'undefined') window.dispatchEvent(new Event(CREATIVE_LEAD_EVENT)) }
@@ -14,9 +15,9 @@ export async function loadCreativeLeadership() {
   // Intentionally do not load fees, management health notes or survey answers.
   const queries = [
     ['reviews', () => supabase.from('creative_lead_reviews').select('*').order('week_start', { ascending: false }).order('id')],
-    ['clients', () => supabase.from('clients').select('id,name,cs_ids,assigned_cs_id,is_active,is_archived,created_at').order('name').order('id')],
+    ['clients', () => supabase.from('clients').select('id,name,cs_ids,assigned_cs_id,is_active,is_archived,created_at,spend_sub_accounts').order('name').order('id')],
     ['members', () => supabase.from('profiles').select('id,full_name,position,role,is_active').order('full_name').order('id')],
-    ['entries', () => supabase.from('spend_entries').select('id,client_id,week_start,ddu_spend,total_spend,updated_at').order('week_start', { ascending: false }).order('id')],
+    ['entries', () => supabase.from('spend_entries').select('id,client_id,week_start,sub_account,ddu_spend,total_spend,updated_at').order('week_start', { ascending: false }).order('id')],
     ['actions', () => supabase.from('creative_lead_actions').select('*').order('due_date').order('id')],
     ['coaching', () => supabase.from('creative_lead_coaching').select('*').order('created_at', { ascending: false }).order('id')],
     ['feedback', () => supabase.from('creative_lead_feedback').select('*').order('published_at', { ascending: false }).order('id')],
@@ -26,7 +27,9 @@ export async function loadCreativeLeadership() {
     if (result.error) throw new Error(`Could not load ${key}: ${result.error.message}`)
     return [key, result.data]
   }))
-  return Object.fromEntries(results)
+  const data = Object.fromEntries(results)
+  // One entry per client and week, sub-accounts summed (same rule as the review's spend snapshot).
+  return { ...data, entries: rollUpSpendEntries(data.entries, data.clients) }
 }
 
 async function saveRow(table, values, existing) {

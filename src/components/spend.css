@@ -55,3 +55,12 @@
 .spend-history-missing td { color: var(--text-muted); font-style: italic; }
 .spend-history-all { margin-top: 14px; }
 .spend-history-all > summary { cursor: pointer; color: var(--accent); font-size: 12px; margin-bottom: 10px; }
+
+/* Spend sub-accounts (e.g. Freshguard NL / DE) */
+.spend-split-toggle { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 1px 6px; border: 1px solid var(--border); border-radius: 100px; background: transparent; color: var(--text-muted); font-size: 11px; cursor: pointer; }
+.spend-split-toggle svg { transition: transform .15s; }
+.spend-split-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.spend-split-row td { background: var(--bg); font-size: 12px; }
+.spend-split-name { padding-left: 12px; font-weight: 600; color: var(--text-secondary, var(--text-muted)); }
+.spend-sub-settings { display: grid; grid-template-columns: minmax(220px, 360px) auto; align-items: end; gap: 6px 10px; margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.spend-sub-settings > p { grid-column: 1 / -1; }

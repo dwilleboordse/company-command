@@ -26,6 +26,9 @@ export function formatSpendMoney(value) {
 }
 
 export function isCompleteSpendEntry(entry) {
+  // A week split into sub-accounts (spendSubAccounts.js) is complete only once
+  // every configured sub-account has its own complete entry.
+  if (entry?.missingSubAccounts?.length) return false
   const total = spendNumber(entry?.total_spend)
   const ddu = spendNumber(entry?.ddu_spend)
   return total !== null && ddu !== null && ddu <= total
@@ -138,11 +141,11 @@ export function spendFormValues(existing = {}) {
   return form
 }
 
-export function buildSpendPayload(form, { clientId, weekStart, enteredBy, existing = null }) {
+export function buildSpendPayload(form, { clientId, weekStart, enteredBy, existing = null, subAccount = '' }) {
   const date = parseReportingDate(weekStart)
   if (!clientId || !enteredBy) throw new Error('Your session or client is missing. Refresh and try again.')
   if (!date || (date.getDay() !== 1 && existing?.week_start !== weekStart)) throw new Error('Choose a valid Monday for the logging week.')
-  const payload = { client_id: clientId, week_start: weekStart, entered_by: enteredBy, notes: form.notes?.trim() || '' }
+  const payload = { client_id: clientId, week_start: weekStart, sub_account: typeof subAccount === 'string' ? subAccount.trim() : '', entered_by: enteredBy, notes: form.notes?.trim() || '' }
   if (form.mode === 'platforms') {
     for (const key of SPEND_FIELDS) {
       if (form[key] !== '' && form[key] !== null && spendNumber(form[key]) === null) throw new Error('Spend amounts must be valid, non-negative numbers.')
