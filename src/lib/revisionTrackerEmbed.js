@@ -22,7 +22,8 @@ export function trackerBaseUrl(value) {
 }
 
 export const trackerOrigin = base => new URL(trackerBaseUrl(base)).origin
-export const trackerSsoUrl = base => `${trackerBaseUrl(base)}/sso`
+// next: the tracker page to land on after sign-in (the tracker only follows its own paths).
+export const trackerSsoUrl = (base, next) => `${trackerBaseUrl(base)}/sso${next ? `?next=${encodeURIComponent(next)}` : ''}`
 
 export function tokenMessage(accessToken) {
   return { type: TOKEN, accessToken }

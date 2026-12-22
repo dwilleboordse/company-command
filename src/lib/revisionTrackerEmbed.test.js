@@ -37,6 +37,7 @@ test('the tracker address defaults to production and keeps only https (or localh
   assert.equal(trackerBaseUrl('https://user:pw@tracker.example.com'), DEFAULT_REVISION_TRACKER_URL)
   assert.equal(trackerOrigin(undefined), ORIGIN)
   assert.equal(trackerSsoUrl(undefined), `${ORIGIN}/sso`)
+  assert.equal(trackerSsoUrl(undefined, '/minutes'), `${ORIGIN}/sso?next=%2Fminutes`)
 })
 
 test('answers ready from the framed tracker with the token, to the tracker origin only', async () => {
