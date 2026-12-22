@@ -37,7 +37,7 @@ export function parseSubAccountInput(text) {
   if (lower.some((name, index) => lower.indexOf(name) !== index)) throw new Error('Each sub-account needs a different name.')
   if (names.length === 1) throw new Error('Add at least two sub-accounts, or leave the box empty for none.')
   if (names.length > MAX_SUB_ACCOUNTS) throw new Error(`Use at most ${MAX_SUB_ACCOUNTS} sub-accounts.`)
-  if (names.some(name => name.length > MAX_SUB_ACCOUNT_LENGTH)) throw new Error(`Keep each sub-account name under ${MAX_SUB_ACCOUNT_LENGTH} characters.`)
+  if (names.some(name => name.length > MAX_SUB_ACCOUNT_LENGTH)) throw new Error(`Keep each sub-account name to ${MAX_SUB_ACCOUNT_LENGTH} characters or fewer.`)
   return names
 }
 

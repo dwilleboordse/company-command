@@ -23,7 +23,7 @@ test('sub-account input: commas or new lines, at least two, unique, bounded', ()
   assert.throws(() => parseSubAccountInput('NL'), /at least two/)
   assert.throws(() => parseSubAccountInput('NL, nl'), /different name/)
   assert.throws(() => parseSubAccountInput('a,b,c,d,e,f,g,h,i'), /at most 8/)
-  assert.throws(() => parseSubAccountInput(`NL, ${'x'.repeat(41)}`), /under 40/)
+  assert.throws(() => parseSubAccountInput(`NL, ${'x'.repeat(41)}`), /40 characters or fewer/)
 })
 
 test('a client without sub-accounts keeps its row as is (same object)', () => {
@@ -172,4 +172,17 @@ test('a half-logged split week is incomplete everywhere: status, share and logge
   assert.equal(summary.total, 100, 'what is saved still shows')
   const [frozen] = snapshotSpendEntries([{ client_id: 'c-fresh', week_start: '2026-12-14', ddu_spend: 30, total_spend: 100, parts: [{ sub_account: 'NL', ddu_spend: 30, total_spend: 100 }] }], [fresh])
   assert.deepEqual(frozen.missingSubAccounts, ['DE'])
+})
+
+test('Incubator timeline: a half-logged split week is not logged, a full one counts its sum', async () => {
+  const { weeklyTimeline } = await import('./incubator.js')
+  const half = rollUpSpendEntries([row('n', 'c-fresh', '2026-12-14', 'NL', 30, 100)], [fresh])
+  const full = rollUpSpendEntries([row('n2', 'c-fresh', '2026-12-07', 'NL', 30, 100), row('d2', 'c-fresh', '2026-12-07', 'DE', 20, 50)], [fresh])
+  const timeline = weeklyTimeline({ spend: [...half, ...full], lastWeek: '2026-12-14', weeks: 2 })
+  const byWeek = Object.fromEntries(timeline.map(item => [item.week, item]))
+  assert.equal(byWeek['2026-12-14'].spendLogged, false)
+  assert.equal(byWeek['2026-12-14'].ddu, null)
+  assert.equal(byWeek['2026-12-07'].spendLogged, true)
+  assert.equal(byWeek['2026-12-07'].ddu, 50)
+  assert.equal(byWeek['2026-12-07'].total, 150)
 })

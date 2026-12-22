@@ -92,7 +92,10 @@ export function weeklyTimeline({ health = [], spend = [], lastWeek, weeks = 8 })
   ;[...healthByWeek.keys(), ...spendByWeek.keys()].forEach(key => keys.add(key))
   const rows = [...keys].sort().map(week => {
     const check = healthByWeek.get(week)
-    const money = spendByWeek.get(week)
+    // A split client's week with a sub-account still missing (Freshguard NL logged,
+    // DE not) has partial sums: show it as not logged rather than as a drop in spend.
+    const saved = spendByWeek.get(week)
+    const money = saved?.missingSubAccounts?.length ? null : saved
     return {
       week, legacy: parseReportingDate(week).getDay() !== 1,
       healthLogged: Boolean(check), risk: RISK_LEVELS.includes(check?.churn_risk) ? check.churn_risk : null,

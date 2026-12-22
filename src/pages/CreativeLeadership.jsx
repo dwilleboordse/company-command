@@ -402,7 +402,7 @@ function HistoryScorecard({ data, leadId, onOpen, reviewer }) {
   const periodStart = mode === 'month' ? `${month}-01` : new Date(new Date(`${asOf}T00:00:00Z`).getTime() - 89 * 86400000).toISOString().slice(0, 10)
   const periodEnd = mode === 'month' ? new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10) : asOf
   const savedInPeriod = reviews.filter(review => review.week_start >= periodStart && review.week_start <= periodEnd)
-  const captured = capturedClientWeeks(finalized)
+  const captured = capturedClientWeeks(finalized, data.clients)
   const totals = summarizeSpend(captured.flatMap(item => item.entry ? [item.entry] : []))
   const pairedTotals = summarizeSpend(captured.flatMap(item => isCompleteSpendEntry(item.entry) ? [item.entry] : []))
   const breakdown = creativeResultsBreakdown(finalized, { groupBy }).filter(row => !search || row.name.toLowerCase().includes(search.toLowerCase()))
@@ -443,13 +443,17 @@ function BenchmarkLabel({ rate, type }) {
   return <span className={`cl-benchmark cl-benchmark-${benchmark.status}`}>{benchmark.label} · {type === 'super_winner' ? '2–4%' : '5–10%'} benchmark</span>
 }
 
-function capturedClientWeeks(reviews) {
+function capturedClientWeeks(reviews, clients = []) {
   const weeks = new Map()
   // A changed creative lead can yield overlapping historical records. Keep the
   // latest finalized snapshot for a client-week, never double-count its spend.
   const sorted = [...reviews].sort((a, b) => String(a.finalized_at || a.updated_at || a.created_at || '').localeCompare(String(b.finalized_at || b.updated_at || b.created_at || '')) || String(a.id || '').localeCompare(String(b.id || '')))
-  for (const review of sorted) for (const client of review.client_snapshot || []) {
-    weeks.set(`${review.week_start}:${client.id}`, { client, row: review.client_reviews?.find(row => row.client_id === client.id), entry: review.spend_snapshot?.find(entry => entry.client_id === client.id && (!entry.week_start || entry.week_start === review.week_start)) })
+  for (const review of sorted) {
+    // Split clients (NL + DE) carry their parts, so a half-logged week stays incomplete here too.
+    const spend = snapshotSpendEntries(review.spend_snapshot, clients)
+    for (const client of review.client_snapshot || []) {
+    weeks.set(`${review.week_start}:${client.id}`, { client, row: review.client_reviews?.find(row => row.client_id === client.id), entry: spend.find(entry => entry.client_id === client.id && (!entry.week_start || entry.week_start === review.week_start)) })
+    }
   }
   return [...weeks.values()]
 }

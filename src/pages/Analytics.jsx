@@ -180,7 +180,8 @@ export default function Analytics() {
     const buckets=aggregateSpend(spendEntries,period,grain)
     const total=buckets.reduce((sum,bucket)=>sum+(bucket.total||0),0)
     const ddu=buckets.reduce((sum,bucket)=>sum+(bucket.ddu||0),0)
-    const entryCount=buckets.reduce((sum,bucket)=>sum+bucket.entryCount,0)
+    // Sums use every row; the count is client-weeks, so a split client's NL + DE rows count once.
+    const entryCount=new Set(spendEntries.filter(entry=>entry.week_start>=period.start && entry.week_start<=period.end).map(entry=>`${entry.client_id}|${entry.week_start}`)).size
     return {buckets,total,ddu,entryCount,avgShare:total>0?(ddu/total)*100:0}
   },[spendEntries,period,grain])
 
