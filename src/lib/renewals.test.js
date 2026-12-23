@@ -1,0 +1,61 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { callRenewals, cannotMake, daysBetween, formatDay, groupClients, packageText, peopleOptions, savedText, teamText, typedCounts, whenText } from './renewals.js'
+
+const TYPES = [['static', 'Statics'], ['remix', 'Video remixes'], ['applovin', 'AppLovin videos'], ['ugc', 'UGC videos'], ['trybe', 'Trybe creators'], ['seeding', 'Seeding']].map(([key, label]) => ({ key, label }))
+
+test('sections: what needs a person first, soonest first; every client is in exactly one', () => {
+  const c = (name, state, day, next = day) => ({ name, state, day, next })
+  const clients = [c('B', 'needs', '2027-01-02'), c('A', 'needs', '2027-01-01'), c('L', 'late', '2026-12-04'), c('S', 'stopped', '2027-01-03'), c('M', 'making', '2027-01-03'), c('C', 'confirmed', '2027-01-02'), c('X', 'later', '2027-01-20'), c('D2', 'done', '2026-12-21', '2027-01-21'), c('D1', 'done', '2026-12-02', '2027-01-02'), c('MB', 'none', '2026-12-20', '2027-01-20')]
+  const groups = groupClients(clients)
+  assert.deepEqual(groups.map(g => [g.key, g.clients.map(x => x.name).join(' ')]), [['now', 'S M L A B'], ['confirmed', 'C'], ['later', 'X'], ['done', 'D1 MB D2']])
+  assert.equal(groups.flatMap(g => g.clients).length, clients.length)
+})
+
+test('days are calendar days, whatever the clock of the computer', () => {
+  assert.equal(daysBetween('2026-12-24', '2027-01-02'), 9)
+  assert.deepEqual(['2026-12-24', '2026-12-25', '2026-12-23', '2027-01-02', '2026-12-04'].map(d => whenText(d, '2026-12-24')), ['today', 'tomorrow', 'yesterday', 'in 9 days', '20 days ago'])
+  assert.equal(formatDay('2027-01-02'), 'Sat 2 Jan')
+  assert.equal(formatDay('2027-01-02', true), 'Sat 2 Jan 2027')
+})
+
+test('the package in one line', () => {
+  assert.equal(packageText({ static: 10, remix: 1, applovin: 10, ugc: 0, trybe: 80, seeding: 10 }, TYPES), '10 statics, 1 video remix, 10 AppLovin videos, 80 Trybe creators, 10 seeding')
+  assert.equal(packageText({ static: null, trybe: 'no number' }, TYPES), 'Trybe creators: no number')
+  assert.equal(packageText({}, TYPES), 'Nothing filled in on Client Info')
+  assert.equal(packageText({ static: 0, trybe: null }, TYPES), 'No creatives') // Cherries: media buying only
+})
+
+test('typed amounts: whole numbers from 0 to 500, anything else is named', () => {
+  assert.deepEqual(typedCounts({ static: '10', remix: ' 8 ', trybe: '0' }), { counts: { static: 10, remix: 8, trybe: 0 }, bad: [] })
+  assert.deepEqual(typedCounts({ static: '', remix: '2.5', trybe: '-1', ugc: '501', seeding: '1e2' }), { counts: {}, bad: ['static', 'remix', 'trybe', 'ugc', 'seeding'] })
+})
+
+test('who works on a client, in one line', () => {
+  assert.equal(teamText({ strategist: ['Jared Ee'], mediaBuyer: ['Gino Wolke', 'Ahmad'], designer: ['X'] }), 'CS Jared Ee, Media buyer Gino Wolke and Ahmad')
+  assert.equal(teamText({ strategist: ['A', 'B', 'C'] }), 'CS A, B and C')
+  assert.equal(teamText({}), '')
+})
+
+test('people: the ones who do this role come first, the picked one is never missing', () => {
+  const people = [{ id: 1, name: 'A' }, { id: 2, name: 'B' }]
+  assert.deepEqual(peopleOptions(people, [2], null), { first: [people[1]], rest: [people[0]] })
+  assert.deepEqual(peopleOptions(people, [2], { id: 7, name: 'Gone' }).first.map(p => p.id), [7, 2])
+})
+
+test('when the tasks can be made', () => {
+  assert.match(cannotMake({ makes: false }, '2026-12-26'), /not switched on/)
+  assert.match(cannotMake({ makes: true, makesFrom: '2026-12-25' }, '2026-12-24'), /from Fri 25 Dec/)
+  assert.equal(cannotMake({ makes: true, makesFrom: '2026-12-25' }, '2026-12-25'), null)
+  assert.match(savedText({ by: 'Vanessa', at: '2026-12-24T10:05:00Z', asIs: false }), /^Confirmed by Vanessa, 24 Dec \d\d:\d\d, package changed$/)
+})
+
+test('a refused call carries the reason and the newer plan', async () => {
+  const seen = []
+  const answer = (status, data) => async (url, init) => { seen.push([url, init.method, init.headers.Authorization]); return new Response(typeof data === 'string' ? data : JSON.stringify(data), { status }) }
+  assert.deepEqual(await callRenewals({ url: 'https://x/api', token: 't', query: '?fresh=1', fetchFn: answer(200, { ok: 1 }) }), { ok: 1 })
+  assert.deepEqual(seen, [['https://x/api?fresh=1', 'GET', 'Bearer t']])
+  await assert.rejects(callRenewals({ token: 't', body: {}, fetchFn: answer(409, { error: 'changed', message: 'ClickUp changed', plan: { batch: 2 } }) }), e => e.code === 'changed' && e.message === 'ClickUp changed' && e.plan.batch === 2)
+  await assert.rejects(callRenewals({ token: 't', fetchFn: answer(504, '<html>') }), e => e.code === 'down' && /Try again/.test(e.message))
+  await assert.rejects(callRenewals({ token: 't', fetchFn: async () => { throw new TypeError('x') } }), e => e.code === 'offline')
+})

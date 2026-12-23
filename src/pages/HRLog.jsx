@@ -1,8 +1,9 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { ArrowDown, ArrowDownAZ, ArrowUp, ChevronDown, ChevronUp, ExternalLink, FileWarning, Lock, Minus, Pencil, Plus, Search, Tags, Trash2 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/reportingData'
+import { useDialog } from '../lib/useDialog'
 import {
   HR_LOG_TABLE, HR_STATUSES, HR_TOPICS_TABLE, MONTH_NAMES,
   boardMonth, categoryKey, categoryOptions, currentStaffNames, entryDay, entryForm, entryPayload, filterEntries, listedName, memberOptions,
@@ -77,39 +78,6 @@ function OpenLink({ href, label }) {
       {label} <ExternalLink size={10}/>
     </a>
   )
-}
-
-// Escape closes, focus moves into the dialog and back to where it was, Tab stays inside.
-function useDialog(onClose, busy) {
-  const dialogRef = useRef(null)
-  const current = useRef({ onClose, busy })
-  useEffect(() => { current.current = { onClose, busy } }, [onClose, busy])
-  useEffect(() => {
-    const previousFocus = document.activeElement
-    const dialog = dialogRef.current
-    if (!dialog) return undefined
-    const focusable = () => [...dialog.querySelectorAll('button, input, select, textarea, a[href]')]
-      .filter(element => !element.matches(':disabled') && element.getClientRects().length > 0)
-    ;(focusable()[0] || dialog).focus()
-    function handleKey(event) {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        if (!current.current.busy) current.current.onClose()
-      }
-      if (event.key !== 'Tab') return
-      const elements = focusable()
-      if (!elements.length) { event.preventDefault(); return }
-      const first = elements[0], last = elements[elements.length - 1]
-      if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) { event.preventDefault(); last.focus() }
-      else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) { event.preventDefault(); first.focus() }
-    }
-    document.addEventListener('keydown', handleKey)
-    return () => {
-      document.removeEventListener('keydown', handleKey)
-      if (previousFocus?.isConnected && typeof previousFocus.focus === 'function') previousFocus.focus()
-    }
-  }, [])
-  return dialogRef
 }
 
 // A save refused because the database has no message_link column yet (the HR Log v2 SQL not run).

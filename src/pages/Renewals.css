@@ -1,0 +1,72 @@
+/* Clients > Renewal. Colours, cards, badges and buttons come from index.css. */
+.rnw-list { padding: 0; overflow: hidden; }
+.rnw-row {
+  display: grid; grid-template-columns: minmax(130px, 1.1fr) minmax(110px, 0.8fr) minmax(200px, 2fr) 104px; gap: 4px 16px; align-items: center;
+  width: 100%; padding: 12px 18px; background: none; border: 0; border-bottom: 1px solid var(--border);
+  font: inherit; font-size: 13px; color: var(--text-primary); text-align: left; cursor: pointer;
+}
+.rnw-row:last-child { border-bottom: 0; }
+.rnw-row:hover { background: var(--bg-hover); }
+.rnw-row:focus-visible, .rnw-choice input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rnw-row > :nth-child(4) { text-align: right; }
+.rnw-name { font-weight: 600; overflow-wrap: anywhere; }
+.rnw-sub { display: block; font-size: 11.5px; color: var(--text-secondary); font-weight: 400; margin-top: 2px; }
+.rnw-foot { font-size: 12px; color: var(--text-secondary); line-height: 1.6; margin-top: 18px; }
+
+.modal.rnw-dialog { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.rnw-head { padding: 20px 24px 14px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.rnw-head .modal-title { margin: 0 0 4px; }
+.rnw-scroll { padding: 18px 24px; overflow-y: auto; flex: 1; }
+.rnw-actions { padding: 14px 24px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: flex-end; }
+.rnw-actions .rnw-why { flex: 1 1 220px; font-size: 12px; color: var(--text-secondary); line-height: 1.5; }
+.rnw-part { margin-bottom: 22px; border: 0; padding: 0; min-width: 0; }
+.rnw-part > h3, .rnw-part > legend { font-size: 13px; font-weight: 700; color: var(--text-primary); margin-bottom: 8px; padding: 0; }
+
+.rnw-choice { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.rnw-choice label { margin: 0; text-transform: none; letter-spacing: 0; font: inherit; cursor: pointer; position: relative; }
+.rnw-choice input { position: absolute; opacity: 0; width: 100%; height: 100%; inset: 0; cursor: pointer; }
+.rnw-choice span { display: block; padding: 8px 14px; border: 1.5px solid var(--border); border-radius: var(--radius); font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+.rnw-choice input:checked + span { border-color: var(--accent); background: var(--accent-dim); color: var(--accent); }
+
+.rnw-amounts { min-width: 0; }
+.rnw-amounts th, .rnw-amounts td { padding: 7px 10px; }
+.rnw-amounts th:not(:first-child), .rnw-amounts td:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.rnw-amounts th:first-child, .rnw-amounts td:first-child { padding-left: 0; }
+.rnw-amounts input { width: 84px; padding: 6px 10px; text-align: right; display: inline-block; }
+.rnw-amounts input[aria-invalid="true"] { border-color: var(--red); }
+.rnw-amounts .is-new { color: var(--amber); font-weight: 700; }
+
+.rnw-team { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; }
+.rnw-team .form-group { margin: 0; }
+.rnw-hint { font-size: 11.5px; color: var(--text-secondary); margin-top: 4px; line-height: 1.45; }
+
+.rnw-box { border-radius: var(--radius); padding: 12px 14px; font-size: 12.5px; line-height: 1.55; color: var(--text-primary); margin-bottom: 18px; border: 1px solid var(--border); overflow-wrap: anywhere; }
+.rnw-box strong { display: block; margin-bottom: 4px; }
+.rnw-box ul { margin: 0; padding-left: 18px; }
+.rnw-box.amber { background: var(--amber-dim); border-color: var(--amber); }
+.rnw-box.red { background: var(--red-dim); border-color: var(--red); }
+.rnw-box.green { background: var(--green-dim); border-color: var(--green); }
+.rnw-box.blue { background: var(--accent-dim); border-color: var(--accent); }
+
+.rnw-lines { list-style: none; margin: 0 0 10px; padding: 0; font-size: 13px; color: var(--text-primary); }
+.rnw-lines li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--border-light); }
+.rnw-lines code { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-secondary); text-align: right; }
+.rnw-dialog details { font-size: 12.5px; color: var(--text-secondary); }
+.rnw-dialog summary { cursor: pointer; color: var(--accent); font-weight: 600; padding: 4px 0; }
+.rnw-names { list-style: none; margin: 6px 0 0; padding: 0; max-height: 260px; overflow-y: auto; }
+.rnw-names li { padding: 5px 0; border-bottom: 1px solid var(--border-light); overflow-wrap: anywhere; color: var(--text-primary); }
+.rnw-bar { height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; margin: 10px 0 6px; }
+.rnw-bar > div { height: 100%; background: var(--accent); transition: width 0.4s ease; }
+.rnw-stale { opacity: 0.5; }
+
+@media (min-width: 769px) { .modal.rnw-dialog { max-width: 720px; } }
+@media (max-width: 768px) {
+  .rnw-row { grid-template-columns: 1fr auto; padding: 12px 14px; }
+  .rnw-row > :nth-child(2) { grid-column: 1; grid-row: 2; }
+  .rnw-row > :nth-child(3) { grid-column: 1 / -1; grid-row: 3; }
+  .rnw-row > :nth-child(4) { grid-column: 2; grid-row: 1; }
+  .rnw-head, .rnw-scroll, .rnw-actions { padding-left: 16px; padding-right: 16px; }
+  .rnw-team { grid-template-columns: 1fr; }
+  .rnw-actions .btn { flex: 1 1 auto; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) { .rnw-bar > div { transition: none; } }

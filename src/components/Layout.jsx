@@ -7,7 +7,7 @@ import HundredDayPlanReminder from './HundredDayPlanReminder'
 import { canUseCreativeLeadership } from '../lib/creativeLeadership'
 import { ACCESS_ROLE_LABELS } from '../lib/roleAccess'
 import { TEAM_DISTRIBUTION_PATH, TEAM_DISTRIBUTION_TITLE } from '../lib/teamDistribution'
-import { LayoutDashboard, Target, LogOut, Settings, TrendingUp, TrendingDown, Users, DollarSign, Menu, X, Trophy, Heart, UserCheck, Sun, Moon, ClipboardList, BarChart3, Compass, ShieldCheck, Network, BriefcaseBusiness, Sprout, Repeat, UserMinus, ShieldAlert, Clock } from 'lucide-react'
+import { LayoutDashboard, Target, LogOut, Settings, TrendingUp, TrendingDown, Users, DollarSign, Menu, X, Trophy, Heart, UserCheck, Sun, Moon, ClipboardList, BarChart3, Compass, ShieldCheck, Network, BriefcaseBusiness, Sprout, Repeat, UserMinus, ShieldAlert, Clock, RefreshCw } from 'lucide-react'
 
 export default function Layout() {
   const { profile, signOut, hasFullAccess, isManagement, isOps } = useAuth()
@@ -79,6 +79,7 @@ export default function Layout() {
               <p className="nav-section-label">Clients</p>
               <NavLink to="/client-roster" className={nl}><Users size={16}/> Client Roster</NavLink>
               {(hasFullAccess || isOps) && <NavLink to={TEAM_DISTRIBUTION_PATH} className={nl}><Network size={16}/> {TEAM_DISTRIBUTION_TITLE}</NavLink>}
+              <NavLink to="/renewals" className={nl}><RefreshCw size={16}/> Renewal</NavLink>
               <NavLink to="/clients" className={nl}><Heart size={16}/> Client Health</NavLink>
               <p className="nav-section-label">Team</p>
               <NavLink to="/team-health" className={nl}><UserCheck size={16}/> Team Health</NavLink>
