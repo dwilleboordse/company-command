@@ -95,7 +95,7 @@ export function peopleOptions(people, roleIds, picked) {
 
 const andList = names => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0])
 
-/** "CS Jared Ee, Media buyer Gino Wolke" from { strategist: ['Jared Ee'], ... } */
+/** "CS Ann Lee, Media buyer Ben Roe" from { strategist: ['Ann Lee'], ... } */
 export function teamText(team, roles = ['strategist', 'mediaBuyer']) {
   return ROLES.filter(r => roles.includes(r.key) && team[r.key]?.length).map(r => `${r.label} ${andList(team[r.key])}`).join(', ')
 }

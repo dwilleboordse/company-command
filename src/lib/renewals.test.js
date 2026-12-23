@@ -23,7 +23,7 @@ test('the package in one line', () => {
   assert.equal(packageText({ static: 10, remix: 1, applovin: 10, ugc: 0, trybe: 80, seeding: 10 }, TYPES), '10 statics, 1 video remix, 10 AppLovin videos, 80 Trybe creators, 10 seeding')
   assert.equal(packageText({ static: null, trybe: 'no number' }, TYPES), 'Trybe creators: no number')
   assert.equal(packageText({}, TYPES), 'Nothing filled in on Client Info')
-  assert.equal(packageText({ static: 0, trybe: null }, TYPES), 'No creatives') // Cherries: media buying only
+  assert.equal(packageText({ static: 0, trybe: null }, TYPES), 'No creatives')
 })
 
 test('typed amounts: whole numbers from 0 to 500, anything else is named', () => {
@@ -32,7 +32,7 @@ test('typed amounts: whole numbers from 0 to 500, anything else is named', () =>
 })
 
 test('who works on a client, in one line', () => {
-  assert.equal(teamText({ strategist: ['Jared Ee'], mediaBuyer: ['Gino Wolke', 'Ahmad'], designer: ['X'] }), 'CS Jared Ee, Media buyer Gino Wolke and Ahmad')
+  assert.equal(teamText({ strategist: ['Ann Lee'], mediaBuyer: ['Ben Roe', 'Cy'], designer: ['X'] }), 'CS Ann Lee, Media buyer Ben Roe and Cy')
   assert.equal(teamText({ strategist: ['A', 'B', 'C'] }), 'CS A, B and C')
   assert.equal(teamText({}), '')
 })
