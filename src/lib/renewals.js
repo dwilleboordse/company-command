@@ -126,6 +126,11 @@ export function missedLast(client) {
   return Object.values(amounts ?? {}).some(n => n === 'no number' || n > 0) ? last : null // a client without creatives has no batches
 }
 
+/** A batch made without this page that has less than half of what Client Info says: probably only begun. */
+export function onlyPart({ batch }) {
+  return Boolean(batch && !batch.more && batch.whole && batch.tasks * 2 < batch.whole)
+}
+
 /**
  * The answer to a confirm or undo never came (code: why). now: what the server says about this renewal since. True when it
  * did go through, so the person isn't told that somebody else did it, or that it failed.

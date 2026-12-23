@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyChanges, callRenewals, cannotMake, changedSince, daysBetween, formatDay, groupClients, missedLast, momentText, openEntry, packageText, peopleOptions, savedText, teamText, typedCounts, wentThrough, whenText } from './renewals.js'
+import { applyChanges, callRenewals, cannotMake, changedSince, daysBetween, formatDay, groupClients, missedLast, momentText, onlyPart, openEntry, packageText, peopleOptions, savedText, teamText, typedCounts, wentThrough, whenText } from './renewals.js'
 
 const TYPES = [['static', 'Statics'], ['remix', 'Video remixes'], ['applovin', 'AppLovin videos'], ['ugc', 'UGC videos'], ['trybe', 'Trybe creators'], ['seeding', 'Seeding']].map(([key, label]) => ({ key, label }))
 
@@ -80,6 +80,15 @@ test('the open client stays open when its date moves, and a stopped batch of ano
   const clients = [{ id: 'a', day: '2027-01-10', state: 'needs' }, { id: 'a', day: '2026-12-02', state: 'stopped' }, { id: 'b', day: '2027-01-02', state: 'stopped' }]
   assert.deepEqual([openEntry(clients, 'a', '2026-12-02').state, openEntry(clients, 'a', '2027-01-02').day, openEntry(clients, 'a', null).day], ['stopped', '2027-01-10', '2027-01-10'])
   assert.deepEqual([openEntry(clients, 'b', 'x').day, openEntry(clients, 'c', 'x')], ['2027-01-02', null])
+})
+
+test('a batch that is only begun is told from a whole one', () => {
+  const batch = { batch: 14, tasks: 9, more: false, whole: 20 }
+  assert.equal(onlyPart({ batch }), true)
+  assert.equal(onlyPart({ batch: { ...batch, tasks: 10 } }), false) // half or more: a smaller package is normal
+  assert.equal(onlyPart({ batch: { ...batch, more: true } }), false) // not all of it was read
+  assert.equal(onlyPart({ batch: { ...batch, whole: 0 } }), false)
+  assert.equal(onlyPart({ batch: null }), false)
 })
 
 test('a renewal that passed without a batch is named on the entry of the next one', () => {

@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase'
 import { useDialog } from '../lib/useDialog'
 import { useAuth } from '../contexts/AuthContext'
 import {
-  RENEWALS_API, ROLES, STATES, applyChanges, callRenewals, cannotMake, changedSince, formatDay, groupClients, missedLast, momentText, openEntry, packageText, peopleOptions, savedText, teamText, typedCounts, wentThrough, whenText,
+  RENEWALS_API, ROLES, STATES, applyChanges, callRenewals, cannotMake, changedSince, formatDay, groupClients, missedLast, momentText, onlyPart, openEntry, packageText, peopleOptions, savedText, teamText, typedCounts, wentThrough, whenText,
 } from '../lib/renewals'
 import './Renewals.css'
 
@@ -164,8 +164,9 @@ function Row({ client: c, data, onOpen }) {
   )
 }
 // What was confirmed counts once it is confirmed; until then what Client Info says.
-const shownAmounts = c => (c.saved ? c.saved.counts : c.amounts)
-const shownTeam = c => (c.saved ? Object.fromEntries(Object.entries(c.saved.team).map(([role, p]) => [role, [p.name]])) : c.team)
+const readable = c => c.saved && !c.saved.broken
+const shownAmounts = c => (readable(c) ? c.saved.counts : c.amounts)
+const shownTeam = c => (readable(c) ? Object.fromEntries(Object.entries(c.saved.team).map(([role, p]) => [role, [p.name]])) : c.team)
 
 function RenewalDialog({ client, askedDay, data, silent, patch, reload, onClose }) {
   const { profile } = useAuth()
@@ -216,8 +217,8 @@ function RenewalDialog({ client, askedDay, data, silent, patch, reload, onClose 
 function DoneView({ client }) {
   return (
     <div className="rnw-scroll">
-      <div className="rnw-box green"><strong>{client.batch.batch}B is in ClickUp</strong>
-        {client.batch.more ? 'More than ' : ''}{s(client.batch.tasks, 'task')}{client.batch.made ? `, made ${formatDay(client.batch.made)}` : ''}. {client.next === client.day ? 'It is the batch for this renewal, so there is nothing to confirm.' : `The next renewal is ${formatDay(client.next, true)}. You can confirm that one from 8 days before.`}</div>
+      <div className={`rnw-box ${onlyPart(client) ? 'amber' : 'green'}`}><strong>{client.batch.batch}B is in ClickUp</strong>
+        {client.batch.more ? 'More than ' : ''}{s(client.batch.tasks, 'task')}{client.batch.made ? `, made ${formatDay(client.batch.made)}` : ''}. {onlyPart(client) ? `The package on Client Info is ${s(client.batch.whole, 'task')}, so this can be only a part of it. This page only makes a whole batch: add what is missing in ClickUp. ` : ''}{client.next === client.day ? (onlyPart(client) ? '' : 'It is the batch for this renewal, so there is nothing to confirm.') : `The next renewal is ${formatDay(client.next, true)}. You can confirm that one from 8 days before.`}</div>
     </div>
   )
 }
@@ -247,7 +248,7 @@ function RunView({ client, silent, patch, reload, busy, setBusy, onClose }) {
       {client.state === 'making' && <div className="rnw-box blue"><strong role="status">Making {saved.batch}B in ClickUp</strong>
         <div className="rnw-bar" role="progressbar" aria-label="Tasks made" aria-valuemin={0} aria-valuemax={saved.total} aria-valuenow={saved.progress}><div style={{ width: `${pct}%` }}/></div>
         {copying ? 'The Ads Board is done, now the client folder.' : saved.progress < saved.total ? `${saved.progress} of ${saved.total} tasks.` : 'All tasks are on the Ads Board, now they are being checked.'} It goes on when you close this window.
-        {silent && <p role="alert" style={{ marginTop: 6 }}>The server hasn&apos;t answered for a while, so this can be behind. Check your connection. The tasks go on being made.</p>}</div>}
+        {silent && <p role="alert" style={{ marginTop: 6 }}>The server hasn&apos;t answered for a while, so this can be behind. Check your connection. The tasks are made on the server, not in this window, so refresh the page in a few minutes to see where it stands.</p>}</div>}
       {client.state === 'stopped' && <div className="rnw-box red" role="alert"><strong>{copying ? 'The copy into the client folder stopped' : saved.progress < saved.total ? `It stopped at ${saved.progress} of ${saved.total} tasks` : 'It stopped while checking the tasks'}</strong>
         {r?.error ?? 'The run gave no sign of life for three minutes. Nothing is doubled: press Finish and only the missing tasks are made.'}</div>}
       {saved.status === 'created' && <div className="rnw-box green"><strong>{saved.batch}B is in ClickUp</strong>
@@ -271,7 +272,7 @@ function PlanForm({ client, me, saved, dirty, theirs, notice, data, patch, reloa
   const [changed, setChanged] = useState(Boolean(saved && !saved.asIs))
   const [edits, setEdits] = useState(() => Object.fromEntries(Object.entries(saved?.overrides?.counts ?? {}).map(([k, v]) => [k, String(v)])))
   const [picks, setPicks] = useState(() => saved?.overrides?.people ?? {})
-  const [anyway, setAnyway] = useState(saved?.overrides?.anyway === true) // a person says the newest batch is not for this renewal
+  const [anyway, setAnyway] = useState(saved?.overrides?.anyway ?? null) // the question (plan.doubtful.key) a person said yes to
   const [note, setNote] = useState(saved?.note ?? '')
   const [plan, setPlan] = useState(null)
   const [planKey, setPlanKey] = useState('')
@@ -387,7 +388,7 @@ function PlanForm({ client, me, saved, dirty, theirs, notice, data, patch, reloa
         </fieldset>
 
         {plan.blockers.length > 0 && <div className="rnw-box red" role="alert"><strong>Solve this first</strong><ul>{plan.blockers.map((b, i) => <li key={i}>{b}</li>)}</ul></div>}
-        {plan.doubtful && <label className="rnw-check"><input type="checkbox" checked={anyway} disabled={Boolean(busy)} onChange={e => { setAnyway(e.target.checked); touch() }}/><span>{plan.doubtful.text}</span></label>}
+        {plan.doubtful && <label className="rnw-check"><input type="checkbox" checked={anyway === plan.doubtful.key} disabled={Boolean(busy)} onChange={e => { setAnyway(e.target.checked ? plan.doubtful.key : null); touch() }}/><span>{plan.doubtful.text}</span></label>}
         {plan.flags.length > 0 && <div className="rnw-box amber"><strong>Please check</strong><ul>{plan.flags.map((f, i) => <li key={i}>{f}</li>)}</ul></div>}
 
         {!nothing && <div className={`rnw-part${current ? '' : ' rnw-stale'}`} aria-busy={!current}>

@@ -23,7 +23,7 @@ export function useDialog(onClose, busy, onDialog = false) {
       const elements = focusable()
       if (!elements.length) { event.preventDefault(); return }
       const first = elements[0], last = elements[elements.length - 1]
-      if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) { event.preventDefault(); last.focus() }
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog || !dialog.contains(document.activeElement))) { event.preventDefault(); last.focus() }
       else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) { event.preventDefault(); first.focus() }
     }
     document.addEventListener('keydown', handleKey)
