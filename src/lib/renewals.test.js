@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyChanges, callRenewals, cannotMake, changedSince, daysBetween, formatDay, groupClients, openEntry, packageText, peopleOptions, savedText, teamText, typedCounts, whenText } from './renewals.js'
+import { applyChanges, callRenewals, cannotMake, changedSince, daysBetween, formatDay, groupClients, missedLast, momentText, openEntry, packageText, peopleOptions, savedText, teamText, typedCounts, wentThrough, whenText } from './renewals.js'
 
 const TYPES = [['static', 'Statics'], ['remix', 'Video remixes'], ['applovin', 'AppLovin videos'], ['ugc', 'UGC videos'], ['trybe', 'Trybe creators'], ['seeding', 'Seeding']].map(([key, label]) => ({ key, label }))
 
@@ -80,4 +80,30 @@ test('the open client stays open when its date moves, and a stopped batch of ano
   const clients = [{ id: 'a', day: '2027-01-10', state: 'needs' }, { id: 'a', day: '2026-12-02', state: 'stopped' }, { id: 'b', day: '2027-01-02', state: 'stopped' }]
   assert.deepEqual([openEntry(clients, 'a', '2026-12-02').state, openEntry(clients, 'a', '2027-01-02').day, openEntry(clients, 'a', null).day], ['stopped', '2027-01-10', '2027-01-10'])
   assert.deepEqual([openEntry(clients, 'b', 'x').day, openEntry(clients, 'c', 'x')], ['2027-01-02', null])
+})
+
+test('a renewal that passed without a batch is named on the entry of the next one', () => {
+  const c = { day: '2027-01-01', last: '2026-12-01', lastMade: false, amounts: { static: 10 } }
+  assert.equal(missedLast(c), '2026-12-01')
+  assert.equal(missedLast({ ...c, lastMade: true }), null)
+  assert.equal(missedLast({ ...c, day: '2026-12-01' }), null) // that one is the entry itself: late
+  assert.equal(missedLast({ ...c, open: { day: '2026-12-01' } }), null) // already said
+  assert.equal(missedLast({ ...c, amounts: { static: 0, remix: null } }), null) // media buying only
+  assert.deepEqual([missedLast({ ...c, last: null }), missedLast({ ...c, test: true }), missedLast({ ...c, last: undefined, amounts: undefined })], [null, null, null])
+})
+
+test('a confirmation whose answer got lost is recognised as one\'s own', () => {
+  const now = { state: 'confirmed', saved: { at: 't2', byId: 'me' } }, lost = { action: 'confirm', code: 'offline', before: { at: 't1' }, now, me: 'me' }
+  assert.equal(wentThrough(lost), true)
+  assert.equal(wentThrough({ ...lost, before: null }), true)
+  assert.equal(wentThrough({ ...lost, now: { ...now, saved: { at: 't1', byId: 'me' } } }), false) // still the old one: it did not arrive
+  assert.equal(wentThrough({ ...lost, now: { ...now, saved: { at: 't2', byId: 'other' } } }), false)
+  assert.equal(wentThrough({ ...lost, now: { ...now, saved: { at: 't2' } }, me: undefined }), false)
+  assert.equal(wentThrough({ ...lost, now: null }), false)
+  assert.equal(wentThrough({ ...lost, code: 'changed' }), false) // a real no
+  assert.deepEqual([wentThrough({ ...lost, action: 'undo', now: { state: 'needs', saved: null } }), wentThrough({ ...lost, action: 'undo' })], [true, false])
+})
+
+test('a moment is on the clock of the computer, with its day', () => {
+  assert.equal(momentText(new Date(2026, 11, 24, 5, 7).toISOString()), '24 Dec 05:07')
 })

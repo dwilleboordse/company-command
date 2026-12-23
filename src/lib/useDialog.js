@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react'
 
 // Escape closes, focus moves into the dialog and back to where it was, Tab stays inside.
-export function useDialog(onClose, busy) {
+// onDialog: focus starts on the dialog itself (give it tabIndex -1), for one that begins with a link instead of a field.
+export function useDialog(onClose, busy, onDialog = false) {
+  const start = useRef(onDialog)
   const dialogRef = useRef(null)
   const current = useRef({ onClose, busy })
   useEffect(() => { current.current = { onClose, busy } }, [onClose, busy])
@@ -11,7 +13,7 @@ export function useDialog(onClose, busy) {
     if (!dialog) return undefined
     const focusable = () => [...dialog.querySelectorAll('button, input, select, textarea, a[href]')]
       .filter(element => !element.matches(':disabled') && element.getClientRects().length > 0)
-    ;(focusable()[0] || dialog).focus()
+    ;((!start.current && focusable()[0]) || dialog).focus()
     function handleKey(event) {
       if (event.key === 'Escape') {
         event.preventDefault()

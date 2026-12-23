@@ -107,12 +107,33 @@ export function cannotMake(client, today) {
   return null
 }
 
+/** A moment on this computer's clock: "24 Dec 14:05" */
+export function momentText(moment) {
+  const d = new Date(moment), two = n => String(n).padStart(2, '0')
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${two(d.getHours())}:${two(d.getMinutes())}`
+}
+
 /** "Confirmed by Vanessa, 24 Dec 14:05, as it is" */
 export function savedText(saved) {
   if (!saved) return ''
-  const d = new Date(saved.at), two = n => String(n).padStart(2, '0')
-  const when = `${d.getDate()} ${MONTHS[d.getMonth()]} ${two(d.getHours())}:${two(d.getMinutes())}`
-  return `Confirmed by ${saved.by || 'someone who left'}, ${when}, ${saved.asIs ? 'as it is' : 'package changed'}`
+  return `Confirmed by ${saved.by || 'someone who left'}, ${momentText(saved.at)}, ${saved.asIs ? 'as it is' : 'package changed'}`
+}
+
+/** The renewal before this one, when it passed without a batch in ClickUp; null when there is nothing to say about it. */
+export function missedLast(client) {
+  const { last, lastMade, day, open, test, amounts } = client
+  if (!last || lastMade || last >= day || open || test) return null
+  return Object.values(amounts ?? {}).some(n => n === 'no number' || n > 0) ? last : null // a client without creatives has no batches
+}
+
+/**
+ * The answer to a confirm or undo never came (code: why). now: what the server says about this renewal since. True when it
+ * did go through, so the person isn't told that somebody else did it, or that it failed.
+ */
+export function wentThrough({ action, code, before, now, me }) {
+  if (!['offline', 'down', 'unsure'].includes(code) || !now?.state) return false
+  if (action === 'undo') return now.saved === null
+  return Boolean(now.saved && me && now.saved.byId === me && now.saved.at !== (before?.at ?? null))
 }
 
 /**

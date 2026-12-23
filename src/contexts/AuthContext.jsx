@@ -55,7 +55,9 @@ export function AuthProvider({ children }) {
       if (request !== profileRequest.current) return
       setProfile(verified)
     } else {
-      setProfile(null)
+      // The profile couldn't be read this once (a dropped connection while the login refreshes itself). Keep the one we have,
+      // or the person is thrown off the page they are working on. The database checks every read and write by itself.
+      setProfile(current => (current?.id === userId ? current : null))
     }
     setLoading(false)
   }

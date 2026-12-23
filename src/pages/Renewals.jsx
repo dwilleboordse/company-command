@@ -3,12 +3,14 @@ import { useSearchParams } from 'react-router-dom'
 import { ExternalLink, RefreshCw, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useDialog } from '../lib/useDialog'
+import { useAuth } from '../contexts/AuthContext'
 import {
-  RENEWALS_API, ROLES, STATES, applyChanges, callRenewals, cannotMake, changedSince, formatDay, groupClients, openEntry, packageText, peopleOptions, savedText, teamText, typedCounts, whenText,
+  RENEWALS_API, ROLES, STATES, applyChanges, callRenewals, cannotMake, changedSince, formatDay, groupClients, missedLast, momentText, openEntry, packageText, peopleOptions, savedText, teamText, typedCounts, wentThrough, whenText,
 } from '../lib/renewals'
 import './Renewals.css'
 
 const URL_ = import.meta.env.VITE_RENEWALS_API || RENEWALS_API
+const OLD_MS = 5 * 60_000 // a tab that comes back to the front after this long reads the list again
 const s = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 // longLogin: making the tasks runs for minutes and is written down as this person, so it starts with a fresh hour of login.
@@ -26,24 +28,34 @@ export default function Renewals() {
   const [loading, setLoading] = useState(true)
   const [message, setMessage] = useState('')
   const [params, setParams] = useSearchParams()
-  const last = useRef(0)
+  const last = useRef(0), reading = useRef(false), readAt = useRef(0)
+  const said = useRef(null)
   const changes = useRef([]) // what was confirmed or started here, in order
 
   const load = useCallback(async (fresh = false) => {
     const mine = ++last.current, from = changes.current.length
-    setLoading(true)
+    setLoading(true); reading.current = true
     try {
       const next = await api({ query: fresh ? '?fresh=1' : '' })
       if (mine !== last.current) return
+      readAt.current = Date.now()
       setData(applyChanges(next, changes.current.slice(from))); setError('') // reading takes up to 15 seconds: keep what happened here meanwhile
     } catch (e) {
-      if (mine === last.current) setError(e.message)
+      if (mine === last.current) { readAt.current = 0; setError(e.message) }
     } finally {
-      if (mine === last.current) setLoading(false)
+      if (mine === last.current) { setLoading(false); reading.current = false }
     }
   }, [])
   // eslint-disable-next-line react-hooks/set-state-in-effect -- the first read of the page
   useEffect(() => { load() }, [load])
+
+  // A tab left open overnight still shows yesterday: which clients are late, and which ones can be made.
+  useEffect(() => {
+    const back = () => { if (document.visibilityState === 'visible' && !reading.current && Date.now() - readAt.current > OLD_MS) load() }
+    window.addEventListener('focus', back)
+    document.addEventListener('visibilitychange', back)
+    return () => { window.removeEventListener('focus', back); document.removeEventListener('visibilitychange', back) }
+  }, [load])
 
   // The server showed a list it is reading again right now: fetch the new one once.
   const refreshing = data?.refreshing
@@ -58,21 +70,28 @@ export default function Renewals() {
     setData(d => d && applyChanges(d, [{ client, day, change }]))
   }, [])
 
-  // While tasks are being made, ask how far it is.
+  // While tasks are being made, ask how far it is. One missed answer is made up for by the next; after three the page says so.
+  const [silent, setSilent] = useState(false)
   const making = (data?.clients ?? []).filter(c => c.state === 'making').map(c => `${c.id} ${c.day}`).join(',')
   useEffect(() => {
     if (!making) return undefined
-    let off = false
+    let off = false, missed = 0
     const t = setInterval(() => {
       for (const [client, day] of making.split(',').map(x => x.split(' '))) {
-        api({ query: `?client=${client}&day=${day}` }).then(r => { if (!off && r.state) patch(client, day, { saved: r.saved, state: r.state }) }, () => {}) // a missed one is made up for by the next
+        api({ query: `?client=${client}&day=${day}` }).then(
+          r => { if (off) return; missed = 0; setSilent(false); if (r.state) patch(client, day, { saved: r.saved, state: r.state }) },
+          () => { if (!off && ++missed >= 3) setSilent(true) },
+        )
       }
     }, 5000)
-    return () => { off = true; clearInterval(t) }
+    return () => { off = true; clearInterval(t); setSilent(false) }
   }, [making, patch])
 
   const wanted = params.get('client'), wantedDay = params.get('day')
   const open = data && wanted ? openEntry(data.clients, wanted, wantedDay) : null
+  // The row that opened the window has moved to another section, so there is no place for the focus to go back to.
+  const closed = !open
+  useEffect(() => { if (message && closed && document.activeElement === document.body) said.current?.focus() }, [message, closed])
   const show = c => { setMessage(''); setParams(c ? { client: c.id, day: c.day } : {}, { replace: true }) }
   const groups = useMemo(() => groupClients(data?.clients ?? []), [data])
   const count = (...states) => (data?.clients ?? []).filter(c => !c.test && states.includes(c.state)).length
@@ -92,7 +111,7 @@ export default function Renewals() {
       </div>
       <div className="page-body">
         {error && <div className="rnw-box red" role="alert">{error}</div>}
-        <div role="status">{message && <div className="rnw-box green">{message}</div>}</div>
+        <div role="status">{message && <div className="rnw-box green" ref={said} tabIndex={-1}>{message}</div>}</div>
         {!data && !error && <div className="empty-state"><div className="spinner" style={{ margin: '0 auto' }}/><p>Reading the clients from ClickUp. The first time takes up to half a minute.</p></div>}
         {data && wanted && !open && <div className="rnw-box amber" role="alert">The client you opened is not on this list{loading ? '' : ' any more. Its status or its New Month changed in ClickUp'}.</div>}
         {data && !data.ready && <div className="rnw-box amber">You can look around, but confirming is not possible yet: the table for it is missing in the database.</div>}
@@ -113,11 +132,11 @@ export default function Renewals() {
           <div className="rnw-foot">
             {data.undated.length > 0 && <p>No renewal date in ClickUp (New Month): {data.undated.join(', ')}.</p>}
             {data.left.length > 0 && <p>Not shown because of their status: {data.left.map(c => `${c.name} (${c.status})`).join(', ')}.</p>}
-            {data.readAt && <p>Read from ClickUp at {new Date(data.readAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}{data.refreshing ? ', a new read is running' : ''}. Renewal dates are the Dubai day.</p>}
+            {data.readAt && <p>Read from ClickUp on {momentText(data.readAt)}{data.refreshing ? ', a new read is running' : ''}. Renewal dates are the Dubai day.</p>}
           </div>
         </>}
       </div>
-      {open && <RenewalDialog key={open.id} client={open} askedDay={wantedDay} data={data} patch={patch} reload={load} onClose={text => { show(null); if (text) setMessage(text) }}/>}
+      {open && <RenewalDialog key={open.id} client={open} askedDay={wantedDay} data={data} silent={silent} patch={patch} reload={load} onClose={text => { show(null); if (text) setMessage(text) }}/>}
     </div>
   )
 }
@@ -129,14 +148,16 @@ function Stat({ label, value, tone }) {
 function Row({ client: c, data, onOpen }) {
   const state = STATES[c.state]
   const finished = c.state === 'done' || c.state === 'none'
-  const batch = c.saved?.status === 'created' ? `${c.saved.batch}B, ${s(c.saved.total, 'task')}, made here` : c.batch ? `${c.batch.batch}B, ${c.batch.more ? 'more than ' : ''}${s(c.batch.tasks, 'task')}${c.batch.made ? `, first one made ${formatDay(c.batch.made)}` : ''}` : null
+  const batch = c.saved?.status === 'created' ? `${c.saved.batch}B, ${s(c.saved.total, 'task')}, made here` : c.batch ? `${c.batch.batch}B, ${c.batch.more ? 'more than ' : ''}${s(c.batch.tasks, 'task')}${c.batch.made ? `, made ${formatDay(c.batch.made)}` : ''}` : null
+  const missed = missedLast(c)
   return (
     <button type="button" className="rnw-row" onClick={onOpen}>
       <span className="rnw-name">{c.name}{c.test && <span className="badge gray" style={{ marginLeft: 6 }}>Test</span>}
         {c.saved && c.state !== 'done' && <span className="rnw-sub">{savedText(c.saved)}</span>}
         {c.moved && <span className="rnw-sub">New Month is {formatDay(c.moved)} in ClickUp now</span>}
-        {c.open && <span className="rnw-sub rnw-warn">Also confirmed for {formatDay(c.open.day)}, but that batch is not in ClickUp</span>}</span>
-      <span>{formatDay(finished ? c.next : c.day)}<span className="rnw-sub">{finished && c.next !== c.day ? `next renewal ${whenText(c.next, data.today)}` : whenText(c.day, data.today)}</span></span>
+        {c.open && <span className="rnw-sub rnw-warn">Also confirmed for {formatDay(c.open.day)}, but that batch is not in ClickUp</span>}
+        {missed && <span className="rnw-sub rnw-warn">No batch in ClickUp for the renewal of {formatDay(missed)}</span>}</span>
+      <span>{formatDay((finished && c.next) || c.day)}<span className="rnw-sub">{finished && c.next && c.next !== c.day ? `next renewal ${whenText(c.next, data.today)}` : whenText(c.day, data.today)}</span></span>
       <span>{finished && batch ? batch : packageText(shownAmounts(c), data.types)}<span className="rnw-sub">{teamText(shownTeam(c)) || (c.saved ? 'No CS or media buyer' : 'No CS or media buyer on Client Info')}</span></span>
       <span><span className={`badge ${state.tone}`}>{state.label}</span></span>
     </button>
@@ -146,20 +167,22 @@ function Row({ client: c, data, onOpen }) {
 const shownAmounts = c => (c.saved ? c.saved.counts : c.amounts)
 const shownTeam = c => (c.saved ? Object.fromEntries(Object.entries(c.saved.team).map(([role, p]) => [role, [p.name]])) : c.team)
 
-function RenewalDialog({ client, askedDay, data, patch, reload, onClose }) {
+function RenewalDialog({ client, askedDay, data, silent, patch, reload, onClose }) {
+  const { profile } = useAuth()
   const [busy, setBusy] = useState('')
   const [dirty, setDirty] = useState(false)
   // The confirmation the form was filled from. When somebody else changes it meanwhile, the form stays as it is and says so.
   const [base, setBase] = useState({ day: client.day, saved: client.saved, n: 0 })
   const mine = base.day === client.day ? base.saved : null
   const theirs = (mine?.at ?? null) !== (client.saved?.at ?? null)
-  const close = useCallback(text => {
-    if (!text && dirty && !window.confirm('Close without saving what you changed?')) return
-    onClose(typeof text === 'string' ? text : '')
-  }, [dirty, onClose])
-  const dialogRef = useDialog(close, Boolean(busy))
-  const id = useId()
   const running = client.state === 'making' || client.state === 'stopped' || client.saved?.status === 'created'
+  const form = !running && client.state !== 'done' // somebody else can start the batch while this is open: then there is nothing left to save
+  const close = useCallback(text => {
+    if (!text && dirty && form && !window.confirm('Close without saving what you changed?')) return
+    onClose(typeof text === 'string' ? text : '')
+  }, [dirty, form, onClose])
+  const dialogRef = useDialog(close, Boolean(busy), true)
+  const id = useId()
   const batch = client.state === 'none' ? null : client.saved?.batch ?? client.batch?.batch
   return (
     <div className="modal-overlay" onMouseDown={e => { if (e.target === e.currentTarget && !busy && e.detail < 2) close() }}>{/* detail 2: the second click of a double click on the row */}
@@ -174,13 +197,13 @@ function RenewalDialog({ client, askedDay, data, patch, reload, onClose }) {
           </div>
           <button type="button" className="btn btn-ghost btn-icon" onClick={() => close()} disabled={Boolean(busy)} aria-label="Close"><X size={16}/></button>
         </div>
-        {running ? <RunView client={client} patch={patch} reload={reload} busy={busy} setBusy={setBusy} onClose={onClose}/>
-          : client.state === 'done' ? <DoneView client={client}/>
-            : <PlanForm key={base.n} client={client} saved={mine} dirty={dirty} data={data} patch={patch} reload={reload} busy={busy} setBusy={setBusy} setDirty={setDirty} onSaved={onClose}
+        {running ? <RunView client={client} silent={silent} patch={patch} reload={reload} busy={busy} setBusy={setBusy} onClose={onClose}/>
+          : !form ? <DoneView client={client}/>
+            : <PlanForm key={base.n} client={client} me={profile?.id} saved={mine} dirty={dirty} data={data} patch={patch} reload={reload} busy={busy} setBusy={setBusy} setDirty={setDirty} onSaved={onClose}
               notice={<>
-                {askedDay && askedDay !== client.day && <div className="rnw-box amber" role="alert"><strong>The renewal date changed in ClickUp</strong>It was {formatDay(askedDay)}, now it is {formatDay(client.day)}.{dirty ? ' What you filled in is still here.' : ''}</div>}
+                {askedDay && askedDay !== client.day && <div className="rnw-box amber" role="alert"><strong>This is the renewal of {formatDay(client.day)}</strong>You opened the one of {formatDay(askedDay)}. That day has passed, or New Month changed in ClickUp.{dirty ? ' What you filled in is still here.' : ''}</div>}
                 {client.open && <div className="rnw-box amber"><strong>{formatDay(client.open.day)} was confirmed too{client.open.by ? `, by ${client.open.by}` : ''}</strong>There is no batch for that renewal in ClickUp. This form is only about {formatDay(client.day)}.</div>}
-                {theirs && <div className="rnw-box red" role="alert"><strong>{client.saved ? `${client.saved.by || 'Somebody'} confirmed this renewal while you had it open` : 'Somebody undid this confirmation while you had it open'}</strong>
+                {theirs && <div className="rnw-box red" role="alert"><strong>{client.saved ? (client.saved.byId && client.saved.byId === profile?.id ? 'This renewal is confirmed already, with your own login' : `${client.saved.by || 'Somebody'} confirmed this renewal while you had it open`) : 'Somebody undid this confirmation while you had it open'}</strong>
                   What you see below is not the latest, so it can&apos;t be saved.
                   <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: 8 }} onClick={() => { setDirty(false); setBase(b => ({ day: client.day, saved: client.saved, n: b.n + 1 })) }}>Show the latest</button></div>}
               </>} theirs={theirs}/>}
@@ -194,7 +217,7 @@ function DoneView({ client }) {
   return (
     <div className="rnw-scroll">
       <div className="rnw-box green"><strong>{client.batch.batch}B is in ClickUp</strong>
-        {client.batch.more ? 'More than ' : ''}{s(client.batch.tasks, 'task')}{client.batch.made ? `, the first one made ${formatDay(client.batch.made)}` : ''}. {client.next === client.day ? 'It is the batch for this renewal, so there is nothing to confirm.' : `The next renewal is ${formatDay(client.next, true)}. You can confirm that one from 8 days before.`}</div>
+        {client.batch.more ? 'More than ' : ''}{s(client.batch.tasks, 'task')}{client.batch.made ? `, made ${formatDay(client.batch.made)}` : ''}. {client.next === client.day ? 'It is the batch for this renewal, so there is nothing to confirm.' : `The next renewal is ${formatDay(client.next, true)}. You can confirm that one from 8 days before.`}</div>
     </div>
   )
 }
@@ -202,7 +225,7 @@ function DoneView({ client }) {
 const UNDO = 'Undo this confirmation? The amounts, the people and the note that were saved with it are deleted.'
 
 /** Making the tasks: how far it is, how it ended, and Finish when it stopped. */
-function RunView({ client, patch, reload, busy, setBusy, onClose }) {
+function RunView({ client, silent, patch, reload, busy, setBusy, onClose }) {
   const [error, setError] = useState('')
   const { saved } = client, r = saved.result
   const pct = Math.min(100, Math.round((saved.progress / Math.max(1, saved.total)) * 100))
@@ -221,9 +244,10 @@ function RunView({ client, patch, reload, busy, setBusy, onClose }) {
     <div className="rnw-scroll">
       {error && <div className="rnw-box red" role="alert">{error}</div>}
       {client.moved && <div className="rnw-box amber"><strong>New Month was moved to {formatDay(client.moved)} in ClickUp</strong>That was after this batch was started. It stays the batch for this renewal, so no second one is made.</div>}
-      {client.state === 'making' && <div className="rnw-box blue" role="status"><strong>Making {saved.batch}B in ClickUp</strong>
-        <div className="rnw-bar"><div style={{ width: `${pct}%` }}/></div>
-        {copying ? 'The Ads Board is done, now the client folder.' : saved.progress < saved.total ? `${saved.progress} of ${saved.total} tasks.` : 'All tasks are on the Ads Board, now they are being checked.'} It goes on when you close this window.</div>}
+      {client.state === 'making' && <div className="rnw-box blue"><strong role="status">Making {saved.batch}B in ClickUp</strong>
+        <div className="rnw-bar" role="progressbar" aria-label="Tasks made" aria-valuemin={0} aria-valuemax={saved.total} aria-valuenow={saved.progress}><div style={{ width: `${pct}%` }}/></div>
+        {copying ? 'The Ads Board is done, now the client folder.' : saved.progress < saved.total ? `${saved.progress} of ${saved.total} tasks.` : 'All tasks are on the Ads Board, now they are being checked.'} It goes on when you close this window.
+        {silent && <p role="alert" style={{ marginTop: 6 }}>The server hasn&apos;t answered for a while, so this can be behind. Check your connection. The tasks go on being made.</p>}</div>}
       {client.state === 'stopped' && <div className="rnw-box red" role="alert"><strong>{copying ? 'The copy into the client folder stopped' : saved.progress < saved.total ? `It stopped at ${saved.progress} of ${saved.total} tasks` : 'It stopped while checking the tasks'}</strong>
         {r?.error ?? 'The run gave no sign of life for three minutes. Nothing is doubled: press Finish and only the missing tasks are made.'}</div>}
       {saved.status === 'created' && <div className="rnw-box green"><strong>{saved.batch}B is in ClickUp</strong>
@@ -243,7 +267,7 @@ function Lines({ lines }) {
   return <ul className="rnw-lines">{lines.map(l => <li key={l.key}><span>{l.label}{l.subtasks ? `, with ${l.subtasks}` : ''}</span>{l.numbers && <code>{l.numbers}</code>}</li>)}</ul>
 }
 
-function PlanForm({ client, saved, dirty, theirs, notice, data, patch, reload, busy, setBusy, setDirty, onSaved }) {
+function PlanForm({ client, me, saved, dirty, theirs, notice, data, patch, reload, busy, setBusy, setDirty, onSaved }) {
   const [changed, setChanged] = useState(Boolean(saved && !saved.asIs))
   const [edits, setEdits] = useState(() => Object.fromEntries(Object.entries(saved?.overrides?.counts ?? {}).map(([k, v]) => [k, String(v)])))
   const [picks, setPicks] = useState(() => saved?.overrides?.people ?? {})
@@ -261,7 +285,7 @@ function PlanForm({ client, saved, dirty, theirs, notice, data, patch, reload, b
   const told = useRef(false)
   const makeButton = useRef(null), wasSure = useRef(false)
   useEffect(() => {
-    if (!sure) { if (wasSure.current) makeButton.current?.focus(); wasSure.current = false; return undefined }
+    if (!sure) { if (wasSure.current && document.activeElement === document.body) makeButton.current?.focus(); wasSure.current = false; return undefined }
     wasSure.current = true
     const t = setTimeout(() => setReady(true), 1000)
     return () => { clearTimeout(t); setReady(false) }
@@ -303,11 +327,17 @@ function PlanForm({ client, saved, dirty, theirs, notice, data, patch, reload, b
       patch(client.id, client.day, { saved: out.saved, state: out.state })
       if (!create) onSaved(action === 'undo' ? `The confirmation of ${client.name} is undone.` : `${client.name} is confirmed for ${formatDay(client.day)}.${out.saved.total ? ' No tasks are made yet.' : ''}`)
     } catch (e) {
-      setSure(false)
       if (e.plan) { setPlan(e.plan); setPlanKey(key) }
       // No answer doesn't mean it didn't start: look before anyone presses again.
       const now = e.saved !== undefined ? e : ['offline', 'down', 'unsure', 'started'].includes(e.code) ? await api({ query: `?client=${client.id}&day=${client.day}` }).catch(() => null) : null
       if (now?.state) patch(client.id, client.day, { saved: now.saved, state: now.state })
+      if (wentThrough({ action, code: e.code, before: saved, now, me })) {
+        setDirty(false); setBusy('')
+        if (action === 'undo') onSaved(`The answer got lost, but the confirmation of ${client.name} is undone.`)
+        else if (['confirmed', 'none'].includes(now.state)) onSaved(`The answer got lost, but ${client.name} is confirmed for ${formatDay(client.day)}.${now.saved.total ? ' No tasks are made yet.' : ''}`)
+        return // else the tasks are being made, and the window shows how far that is
+      }
+      setSure(false)
       if (['blocked', 'moved', 'near'].includes(e.code)) reload(true)
       if (e.code !== 'newer') setError(e.message) // that one is said at the top, with a button
       setBusy('')
@@ -348,7 +378,7 @@ function PlanForm({ client, saved, dirty, theirs, notice, data, patch, reload, b
             })}</tbody>
           </table></div>}
           {bad.length > 0 && <p className="rnw-hint" style={{ color: 'var(--red)' }} role="alert">Fill in a whole number from 0 to 500 for {bad.map(k => data.types.find(t => t.key === k)?.label ?? k).join(', ')}.</p>}
-          {changed && <p className="rnw-hint">These amounts count for this renewal only. Client Info in ClickUp stays as it is.</p>}
+          {changed && <p className="rnw-hint">These amounts count for this renewal only. Client Info in ClickUp stays as it is.{nothing && ' If this client gets no creatives from now on, set every amount to 0 on Client Info too. Until then the reminders keep asking for a batch.'}</p>}
         </fieldset>
 
         <fieldset className="rnw-part" disabled={Boolean(busy)}>
@@ -357,7 +387,7 @@ function PlanForm({ client, saved, dirty, theirs, notice, data, patch, reload, b
         </fieldset>
 
         {plan.blockers.length > 0 && <div className="rnw-box red" role="alert"><strong>Solve this first</strong><ul>{plan.blockers.map((b, i) => <li key={i}>{b}</li>)}</ul></div>}
-        {plan.doubtful && <label className="rnw-check"><input type="checkbox" checked={anyway} disabled={Boolean(busy)} onChange={e => { setAnyway(e.target.checked); touch() }}/><span>I checked it in ClickUp: {plan.doubtful.batch}B is not for this renewal, so a new batch is needed.</span></label>}
+        {plan.doubtful && <label className="rnw-check"><input type="checkbox" checked={anyway} disabled={Boolean(busy)} onChange={e => { setAnyway(e.target.checked); touch() }}/><span>{plan.doubtful.text}</span></label>}
         {plan.flags.length > 0 && <div className="rnw-box amber"><strong>Please check</strong><ul>{plan.flags.map((f, i) => <li key={i}>{f}</li>)}</ul></div>}
 
         {!nothing && <div className={`rnw-part${current ? '' : ' rnw-stale'}`} aria-busy={!current}>
