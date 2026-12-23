@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { callRenewals, cannotMake, daysBetween, formatDay, groupClients, packageText, peopleOptions, savedText, teamText, typedCounts, whenText } from './renewals.js'
+import { applyChanges, callRenewals, cannotMake, changedSince, daysBetween, formatDay, groupClients, openEntry, packageText, peopleOptions, savedText, teamText, typedCounts, whenText } from './renewals.js'
 
 const TYPES = [['static', 'Statics'], ['remix', 'Video remixes'], ['applovin', 'AppLovin videos'], ['ugc', 'UGC videos'], ['trybe', 'Trybe creators'], ['seeding', 'Seeding']].map(([key, label]) => ({ key, label }))
 
@@ -56,6 +56,28 @@ test('a refused call carries the reason and the newer plan', async () => {
   assert.deepEqual(await callRenewals({ url: 'https://x/api', token: 't', query: '?fresh=1', fetchFn: answer(200, { ok: 1 }) }), { ok: 1 })
   assert.deepEqual(seen, [['https://x/api?fresh=1', 'GET', 'Bearer t']])
   await assert.rejects(callRenewals({ token: 't', body: {}, fetchFn: answer(409, { error: 'changed', message: 'ClickUp changed', plan: { batch: 2 } }) }), e => e.code === 'changed' && e.message === 'ClickUp changed' && e.plan.batch === 2)
+  const theirs = answer(409, { error: 'newer', message: 'Vanessa confirmed', saved: { batch: 3 }, state: 'confirmed' })
+  await assert.rejects(callRenewals({ token: 't', body: {}, fetchFn: theirs }), e => e.code === 'newer' && e.saved.batch === 3 && e.state === 'confirmed')
   await assert.rejects(callRenewals({ token: 't', fetchFn: answer(504, '<html>') }), e => e.code === 'down' && /Try again/.test(e.message))
   await assert.rejects(callRenewals({ token: 't', fetchFn: async () => { throw new TypeError('x') } }), e => e.code === 'offline')
+})
+
+test('what ClickUp changed since the confirmation is named', () => {
+  const saved = { batch: 14, counts: { static: 3, remix: 2 }, team: { designer: { id: 1, name: 'A' } } }
+  assert.deepEqual(changedSince(saved, { batch: 14, counts: { static: 3, remix: 2, ugc: 0 }, team: { designer: { id: 1, name: 'A' } } }, TYPES), [])
+  assert.deepEqual(changedSince(saved, { batch: 15, counts: { static: 12, remix: 2 }, team: { designer: { id: 2, name: 'B' }, mediaBuyer: { id: 3, name: 'C' } } }, TYPES), ['Statics: 3, now 12', 'Media buyer: nobody, now C', 'Designer: A, now B', 'Batch: 14B, now 15B'])
+  assert.deepEqual(changedSince(null, {}, TYPES), [])
+})
+
+test('what happened on the page while the list was being read stays', () => {
+  const data = { today: 'x', clients: [{ id: 'a', day: '1', state: 'needs' }, { id: 'b', day: '1', state: 'needs' }] }
+  assert.equal(applyChanges(data, []), data)
+  const out = applyChanges(data, [{ client: 'a', day: '1', change: { state: 'confirmed' } }, { client: 'a', day: '1', change: { state: 'making' } }, { client: 'b', day: '2', change: { state: 'done' } }])
+  assert.deepEqual([out.today, ...out.clients.map(c => c.state)], ['x', 'making', 'needs'])
+})
+
+test('the open client stays open when its date moves, and a stopped batch of another day doesn\'t take its place', () => {
+  const clients = [{ id: 'a', day: '2027-01-10', state: 'needs' }, { id: 'a', day: '2026-12-02', state: 'stopped' }, { id: 'b', day: '2027-01-02', state: 'stopped' }]
+  assert.deepEqual([openEntry(clients, 'a', '2026-12-02').state, openEntry(clients, 'a', '2027-01-02').day, openEntry(clients, 'a', null).day], ['stopped', '2027-01-10', '2027-01-10'])
+  assert.deepEqual([openEntry(clients, 'b', 'x').day, openEntry(clients, 'c', 'x')], ['2027-01-02', null])
 })

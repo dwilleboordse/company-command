@@ -115,7 +115,33 @@ export function savedText(saved) {
   return `Confirmed by ${saved.by || 'someone who left'}, ${when}, ${saved.asIs ? 'as it is' : 'package changed'}`
 }
 
-/** One call to the server. Throws an Error with .code (and .plan when the server sends a newer one). */
+/**
+ * What is different now from what was confirmed: Client Info or the Ads Board changed since. Every line in words, or none.
+ */
+export function changedSince(saved, plan, types) {
+  if (!saved) return []
+  const out = types.filter(t => (saved.counts[t.key] ?? 0) !== (plan.counts[t.key] ?? 0)).map(t => `${t.label}: ${saved.counts[t.key] ?? 0}, now ${plan.counts[t.key] ?? 0}`)
+  for (const r of ROLES) {
+    const [a, b] = [saved.team[r.key], plan.team[r.key]]
+    if ((a?.id ?? null) !== (b?.id ?? null)) out.push(`${r.label}: ${a?.name ?? 'nobody'}, now ${b?.name ?? 'nobody'}`)
+  }
+  if (saved.batch !== plan.batch) out.push(`Batch: ${saved.batch}B, now ${plan.batch}B`)
+  return out
+}
+
+/** The list with the changes that were made on this page while it was being read. */
+export function applyChanges(data, changes) {
+  if (!changes.length) return data
+  return { ...data, clients: data.clients.map(c => changes.filter(x => x.client === c.id && x.day === c.day).reduce((now, x) => ({ ...now, ...x.change }), c)) }
+}
+
+/** The entry that is open: the client and the renewal in the address, or that client's other entry when the date has moved. */
+export function openEntry(clients, id, day) {
+  const own = clients.filter(c => c.id === id)
+  return own.find(c => c.day === day) ?? own.find(c => c.state !== 'stopped') ?? own[0] ?? null
+}
+
+/** One call to the server. Throws an Error with .code, and what the server sent with it: a newer plan, or somebody else's confirmation. */
 export async function callRenewals({ url = RENEWALS_API, token, query = '', body = null, fetchFn = fetch }) {
   let response
   try {
@@ -124,6 +150,6 @@ export async function callRenewals({ url = RENEWALS_API, token, query = '', body
     throw Object.assign(new Error('The renewal server can\'t be reached. Check your connection and try again.'), { code: 'offline' })
   }
   const data = await response.json().catch(() => null)
-  if (!response.ok || !data) throw Object.assign(new Error(data?.message || 'The renewal server didn\'t answer properly. Try again in a minute.'), { code: data?.error || 'down', plan: data?.plan })
+  if (!response.ok || !data) throw Object.assign(new Error(data?.message || 'The renewal server didn\'t answer properly. Try again in a minute.'), { code: data?.error || 'down', plan: data?.plan, saved: data?.saved, state: data?.state, role: data?.role })
   return data
 }
