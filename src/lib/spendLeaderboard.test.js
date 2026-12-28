@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildSpendLeaderboard, resolveLeaderboardPeriod } from './spendLeaderboard.js'
+import { buildSpendLeaderboard, buildViewLeaderboard, resolveLeaderboardPeriod } from './spendLeaderboard.js'
+import { summarizeSpend } from './spendAnalytics.js'
+import { spendInMonth } from './spendTrends.js'
 
 const period = { start: '2026-08-17', end: '2026-09-13' }
 const member = (id, full_name = id, extra = {}) => ({ id, full_name, position: 'creative_strategist', is_active: true, ...extra })
@@ -188,4 +190,26 @@ test('calendar periods cap at the completed Sunday without filling an unfinished
   assert.equal(resolveLeaderboardPeriod('ytd', { today: new Date('2026-01-01T08:00:00Z') }).isEmpty, true)
   assert.equal(resolveLeaderboardPeriod('all', { today, earliestDate: '2025-04-06' }).start, '2025-04-06')
   assert.equal(resolveLeaderboardPeriod('all', { today, earliestDate: '2026-09-14' }).isEmpty, true)
+})
+
+test('on top of the weekly and monthly views it ranks exactly the weeks the view shows', () => {
+  const data = { members: [member('a'), member('b')], clients: [{ id: 'one', cs_ids: ['a'] }, { id: 'two', cs_ids: ['b'] }], entries: [
+    entry('one', 10, 20, { id: '1', week_start: '2026-11-30' }), // 30 Nov - 6 Dec counts in December
+    entry('one', 5, 20, { id: '2', week_start: '2026-12-21' }),
+    entry('two', 12, 20, { id: '3', week_start: '2026-12-21' }),
+    entry('two', 50, 60, { id: '4', week_start: '2026-11-23' }), // November
+    entry('one', 100, 200, { id: '5', week_start: '2026-04-05' }), // a Sunday row: saved for the week of 6 April
+  ] }
+  const ddu = result => Object.fromEntries(result.rows.map(row => [row.id, row.ddu]))
+  const week = buildViewLeaderboard({ ...data, view: 'weekly', week: '2026-12-21', month: '2026-12' })
+  assert.deepEqual([ddu(week), week.rows[0].id], [{ a: 5, b: 12 }, 'b'])
+  const month = buildViewLeaderboard({ ...data, view: 'monthly', week: '2026-12-21', month: '2026-12' })
+  assert.deepEqual([ddu(month), month.rows[0].id], [{ a: 15, b: 12 }, 'a'])
+  for (const key of ['2026-04', '2026-11', '2026-12']) {
+    const shown = summarizeSpend(spendInMonth(data.entries, key))
+    const board = buildViewLeaderboard({ ...data, view: 'monthly', month: key })
+    assert.deepEqual([board.summary.ddu, board.summary.total], [shown.ddu, shown.total])
+  }
+  const share = buildViewLeaderboard({ ...data, view: 'weekly', week: '2026-11-30', sortBy: 'share' })
+  assert.deepEqual(share.rows.map(row => row.rank), [1, null])
 })

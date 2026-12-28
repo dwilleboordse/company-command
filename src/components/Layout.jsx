@@ -8,7 +8,7 @@ import { canUseCreativeLeadership } from '../lib/creativeLeadership'
 import { ACCESS_ROLE_LABELS } from '../lib/roleAccess'
 import { AVATAR_TYPES, saveAvatar } from '../lib/avatarPhoto'
 import { TEAM_DISTRIBUTION_PATH, TEAM_DISTRIBUTION_TITLE } from '../lib/teamDistribution'
-import { LayoutDashboard, Target, LogOut, Settings, TrendingUp, TrendingDown, Users, DollarSign, Menu, X, Trophy, Heart, UserCheck, Sun, Moon, ClipboardList, BarChart3, Compass, ShieldCheck, Network, BriefcaseBusiness, Sprout, Repeat, UserMinus, ShieldAlert, Clock, RefreshCw } from 'lucide-react'
+import { LayoutDashboard, Target, LogOut, Settings, TrendingUp, TrendingDown, Users, DollarSign, Menu, X, Trophy, Heart, UserCheck, Sun, Moon, ClipboardList, BarChart3, Compass, ShieldCheck, Network, BriefcaseBusiness, Sprout, Repeat, UserMinus, ShieldAlert, Clapperboard, RefreshCw } from 'lucide-react'
 
 export default function Layout() {
   const { profile, signOut, hasFullAccess, isManagement, isOps } = useAuth()
@@ -58,6 +58,8 @@ export default function Layout() {
 
           <p className="nav-section-label">Tracking</p>
           <NavLink to="/spend" className={nl}><DollarSign size={16}/> Spend Tracker</NavLink>
+          {/* A page of the tracker app, signed in like the Revision Tracker; management + CEO only. */}
+          {isManagement && <NavLink to="/production-tracker" className={nl}><Clapperboard size={16}/> Production Tracker</NavLink>}
           {canUseCreativeLeadership(profile) && <NavLink to="/creative-leadership" className={nl}><ClipboardList size={16}/> Creative Leadership</NavLink>}
           <NavLink to="/rewards" className={nl}><Trophy size={16}/> Rewards</NavLink>
           {(isManagement || isOps) && (
@@ -85,8 +87,6 @@ export default function Layout() {
               <NavLink to="/clients" className={nl}><Heart size={16}/> Client Health</NavLink>
               <p className="nav-section-label">Team</p>
               <NavLink to="/team-health" className={nl}><UserCheck size={16}/> Team Health</NavLink>
-              {/* Minutes edited: a page of the tracker app, signed in like the Revision Tracker; management + CEO only. */}
-              {isManagement && <NavLink to="/minutes-edited" className={nl}><Clock size={16}/> Minutes Edited</NavLink>}
               {canSeeHrLog && <NavLink to="/hr-log" className={nl}><ShieldAlert size={16}/> HR Log</NavLink>}
             </>
           )}

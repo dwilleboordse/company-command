@@ -5,7 +5,8 @@ import { useAuth } from '../contexts/AuthContext'
 import { weekLabel } from '../lib/dates'
 import { fetchSpendLeaderboardData } from '../lib/spendData'
 import { formatSpendMoney } from '../lib/spendAnalytics'
-import { buildSpendLeaderboard, resolveLeaderboardPeriod } from '../lib/spendLeaderboard'
+import { buildSpendLeaderboard, buildViewLeaderboard, resolveLeaderboardPeriod } from '../lib/spendLeaderboard'
+import { spendMonthLabel } from '../lib/spendTrends'
 import { planToday } from '../lib/planReview'
 import './spend.css'
 import './SpendLeaderboard.css'
@@ -75,7 +76,10 @@ function LeaderboardTable({ rows, allRows, compact, ownId, expandedId, onExpand,
   </div>
 }
 
-export default function SpendLeaderboard({ compact = false }) {
+// compact: the short table, as on the Dashboard (top 5, with its own period). On the Spend Tracker it sits on top of the
+// other views and lists everyone, with people who have no rank yet on one line: with view "weekly" or "monthly" it follows
+// the week or month open there. version makes it read again after spend is saved.
+export default function SpendLeaderboard({ compact = false, everyone = false, view = null, week = null, month = null, version = 0 }) {
   const { profile } = useAuth()
   const scopeId = useId()
   const [data, setData] = useState(null)
@@ -94,7 +98,7 @@ export default function SpendLeaderboard({ compact = false }) {
       .catch(loadError => { if (!cancelled) setError(loadError.message || 'The leaderboard could not be loaded.') })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [requestVersion])
+  }, [requestVersion, version])
 
   const dates = useMemo(() => (data?.entries || []).map(entry => entry.week_start).filter(Boolean).sort(), [data])
   const earliestDate = dates[0]
@@ -102,13 +106,16 @@ export default function SpendLeaderboard({ compact = false }) {
   const period = useMemo(() => resolveLeaderboardPeriod(periodKey, {
     earliestDate, today: new Date(`${todayKey}T12:00:00+04:00`),
   }), [periodKey, earliestDate, todayKey])
-  const leaderboard = useMemo(() => data ? buildSpendLeaderboard({ ...data, period, sortBy }) : null, [data, period, sortBy])
+  const leaderboard = useMemo(() => !data ? null : view ? buildViewLeaderboard({ ...data, view, week, month, sortBy })
+    : buildSpendLeaderboard({ ...data, period, sortBy }), [data, period, sortBy, view, week, month])
+  const periodLabel = view === 'monthly' ? spendMonthLabel(month) : view === 'weekly' ? `Week of ${weekLabel(week)}` : period.dateLabel
   const rows = leaderboard?.rows || []
   const summary = leaderboard?.summary
   const normalizedSearch = search.trim().toLocaleLowerCase()
   const ownRow = rows.find(row => row.id === profile?.id)
-  const topRows = rows.slice(0, 5)
-  const extraOwnRow = compact && ownRow && !topRows.some(row => row.id === ownRow.id) ? ownRow : null
+  const topRows = everyone ? rows.filter(row => row.rank) : rows.slice(0, 5)
+  const unranked = everyone ? rows.filter(row => !row.rank) : []
+  const extraOwnRow = compact && !everyone && ownRow && !topRows.some(row => row.id === ownRow.id) ? ownRow : null
   const displayedRows = compact ? [...topRows, ...(extraOwnRow ? [extraOwnRow] : [])] : rows.filter(row => !normalizedSearch || row.name.toLocaleLowerCase().includes(normalizedSearch))
   const currentYear = Number(new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone: 'Asia/Dubai' }).format(new Date()))
   const years = [...new Set([currentYear, ...dates.map(date => Number(date.slice(0, 4))).filter(year => year <= currentYear)])].sort((a, b) => b - a)
@@ -122,17 +129,17 @@ export default function SpendLeaderboard({ compact = false }) {
     setRequestVersion(value => value + 1)
   }
 
-  return <section className={`spend-section spend-leaderboard${compact ? ' card spend-leaderboard-compact' : ''}`} aria-labelledby={`${scopeId}-title`} aria-busy={loading}>
+  return <section className={`spend-section spend-leaderboard${compact ? ' card spend-leaderboard-compact' : ''}${everyone ? ' spend-leaderboard-on-top' : ''}`} aria-labelledby={`${scopeId}-title`} aria-busy={loading}>
     <div className="spend-heading">
       <div><h2 id={`${scopeId}-title`}><Trophy size={20} aria-hidden="true" />Creative strategist leaderboard</h2>{compact && <p className="spend-note spend-leaderboard-intro">Spend allocated to DDU assets across the team</p>}</div>
       <div className="spend-actions"><button type="button" className="btn btn-ghost btn-sm" onClick={refresh} disabled={loading} aria-label="Refresh spend leaderboard"><RefreshCw size={13} aria-hidden="true" />Refresh</button>{compact && <Link className="btn btn-ghost btn-sm" to="/spend?tab=leaderboard">Full leaderboard <ArrowUpRight size={13} aria-hidden="true" /></Link>}</div>
     </div>
     <div className="spend-controls spend-leaderboard-controls">
-      <label className="spend-field">Leaderboard period<select value={periodKey} onChange={event => { setPeriodKey(event.target.value); setExpandedId(null) }}>{periods.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+      {!view && <label className="spend-field">Leaderboard period<select value={periodKey} onChange={event => { setPeriodKey(event.target.value); setExpandedId(null) }}>{periods.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>}
       <label className="spend-field">Rank by<select value={sortBy} onChange={event => setSortBy(event.target.value)}><option value="ddu">DDU spend ($)</option><option value="share">Weighted DDU share (%)</option></select></label>
       {!compact && <label className="spend-field spend-leaderboard-search">Find a strategist<input type="search" placeholder="Search names" value={search} onChange={event => setSearch(event.target.value)} /></label>}
     </div>
-    <p className="spend-note spend-leaderboard-period">{period.dateLabel} · Dubai time{compact && rows.length > 5 ? ` · Top 5${extraOwnRow ? ', plus your position' : ' strategists'}` : ''}</p>
+    <p className="spend-note spend-leaderboard-period">{periodLabel} · Dubai time{compact && !everyone && rows.length > 5 ? ` · Top 5${extraOwnRow ? ', plus your position' : ' strategists'}` : ''}</p>
     {loading ? <div className="spend-empty" role="status">Loading the leaderboard…</div> : error ? <div role="alert" className="spend-error">{error} <button type="button" className="btn btn-ghost btn-sm" onClick={refresh}>Retry</button></div> : <>
       {!compact && summary && <div className="spend-kpis spend-leaderboard-kpis">
         <div className="spend-kpi"><div className="spend-kpi-label">Team-allocated DDU spend</div><div className="spend-kpi-value" title={hasCompleteData ? exactMoney(summary.allocatedDdu) : 'No complete logs in this period'}>{hasCompleteData ? formatSpendMoney(summary.allocatedDdu) : '—'}</div><div className="spend-kpi-detail">Attributed to active creative strategists</div></div>
@@ -141,7 +148,8 @@ export default function SpendLeaderboard({ compact = false }) {
       </div>}
       {!rows.length ? <div className="spend-empty">No active creative strategists are available in the team roster.</div> : <>
         {!hasCompleteData && <div className="spend-leaderboard-notice">No complete spend logs in this period yet. Strategists remain unranked until spend is recorded.</div>}
-        {displayedRows.length ? <LeaderboardTable rows={displayedRows} allRows={rows} compact={compact} ownId={profile?.id} expandedId={expandedId} onExpand={setExpandedId} scopeId={scopeId} extraOwnRowId={extraOwnRow?.id} /> : <div className="spend-empty">No strategists match “{search}”. <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSearch('')}>Clear search</button></div>}
+        {displayedRows.length ? <LeaderboardTable rows={displayedRows} allRows={rows} compact={compact} ownId={profile?.id} expandedId={expandedId} onExpand={setExpandedId} scopeId={scopeId} extraOwnRowId={extraOwnRow?.id} /> : everyone ? null : <div className="spend-empty">No strategists match “{search}”. <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSearch('')}>Clear search</button></div>}
+        {unranked.length > 0 && <p className="spend-note spend-leaderboard-unranked">Not ranked (no complete log, or zero spend): {unranked.map(row => row.name).join(', ')}</p>}
         {!compact && normalizedSearch && <p className="spend-note">Showing {displayedRows.length} of {rows.length} strategists. Ranks and summary totals remain team-wide.</p>}
       </>}
       <p className="spend-note spend-leaderboard-caveat">Current roster ownership; shared clients split equally per strategist. Spend share measures adoption, not ROAS.</p>

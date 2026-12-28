@@ -40,12 +40,13 @@ export default function SpendTracker() {
   const toggleSplit = id => setOpenSplits(current => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next })
   const [logging, setLogging] = useState(null)
   const [updating, setUpdating] = useState(null)
+  const [saves, setSaves] = useState(0)
   const lastDueWeek = lastCompletedSpendWeek()
   const currentWeek = shiftSpendWeek(lastDueWeek, 1)
   const thisMonth = currentSpendMonth()
 
   const load = useCallback(async () => {
-    try { setData(await fetchSpendData(profile, companyView)); setError('') }
+    try { setData(await fetchSpendData(profile, companyView)); setError(''); setSaves(count => count + 1) }
     catch (loadError) { setError(loadError.message) }
     finally { setLoading(false) }
   }, [profile, companyView])
@@ -101,6 +102,8 @@ export default function SpendTracker() {
     <div className="page-header"><h1 className="page-title">Spend Tracker</h1><p className="page-subtitle">Log every Monday for the prior week · track adoption of DDU creatives</p></div>
     <div className="page-body">
       <div className="spend-tabs" role="tablist" aria-label="Spend Tracker views">{[['weekly', 'Weekly logging'], ['monthly', 'Monthly overview'], ['analytics', 'Analytics'], ['leaderboard', 'CS leaderboard']].map(([value, label]) => <button key={value} role="tab" aria-selected={view === value} onClick={() => setParams(value === 'weekly' ? {} : { tab: value })}>{label}</button>)}</div>
+      {/* On top of every view, for the week or month that is open (#ai-engineer, 24 Dec 2026). */}
+      {!isLeaderboard && <SpendLeaderboard compact everyone view={view === 'analytics' ? null : view} week={week} month={month} version={saves} />}
       {view !== 'leaderboard' && error && <div role="alert" className="spend-error">{error} <button className="btn btn-ghost btn-sm" onClick={load}>Retry</button></div>}
       {view === 'leaderboard' ? <SpendLeaderboard /> : loading ? <div className="loading-screen" style={{ minHeight: 200, background: 'transparent' }}><div className="spinner" /></div> : error && !data.clients.length ? null : view === 'analytics' ? <SpendAnalytics clients={data.clients} entries={data.entries} members={data.members} canFilterTeam={canFilterTeam} /> : <>
         <div className="spend-controls">

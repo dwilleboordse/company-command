@@ -37,6 +37,8 @@
 .spend-leaderboard-clients tbody th { font-size: 12px; }
 .spend-leaderboard-notice { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 13px 15px; font-size: 13px; color: var(--text-secondary); margin-bottom: 14px; }
 .spend-leaderboard-caveat { margin: 12px 0 0; }
+.spend-leaderboard-on-top { margin-bottom: 24px; }
+.spend-leaderboard-on-top .spend-leaderboard-unranked { margin: 12px 0 0; }
 .spend-leaderboard .spend-note, .spend-leaderboard .spend-kpi-label, .spend-leaderboard .spend-kpi-detail { color: var(--text-secondary); }
 .spend-leaderboard-methods { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 14px; color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
 .spend-leaderboard-methods > summary { cursor: pointer; color: var(--text-secondary); font-weight: 500; }

@@ -5,7 +5,7 @@ import { createSsoResponder, resultNotice, trackerOrigin, trackerSsoUrl } from '
 
 // A page of the tracker app (ddu-revision-tracker), shown in this dashboard and signed in with its login (no access
 // key): see src/lib/revisionTrackerEmbed.js for the handshake. VITE_REVISION_TRACKER_URL can point at a test copy.
-// The Revision Tracker and Minutes Edited are both pages of that app, so both use this frame.
+// The Revision Tracker and the Production Tracker are both pages of that app, so both use this frame.
 const BASE = import.meta.env.VITE_REVISION_TRACKER_URL
 const ORIGIN = trackerOrigin(BASE)
 

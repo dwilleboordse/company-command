@@ -2,7 +2,8 @@ import { parseAssignmentIds } from './clientAssignments.js'
 import { isCreativeStrategist } from './creativeStrategyRoles.js'
 import { planToday } from './planReview.js'
 import { dateKey, parseReportingDate } from './reportingPeriods.js'
-import { isCompleteSpendEntry, lastCompletedSpendWeek, shiftSpendWeek } from './spendAnalytics.js'
+import { isCompleteSpendEntry, lastCompletedSpendWeek, shiftSpendWeek, spendInPeriod } from './spendAnalytics.js'
+import { spendInMonth } from './spendTrends.js'
 
 const validId = value => typeof value === 'string' && value.trim().length > 0
 const uniqueIds = values => [...new Set(values.filter(validId).map(value => value.trim()))]
@@ -153,6 +154,16 @@ function addDays(key, days) {
   const date = parseReportingDate(key)
   date.setDate(date.getDate() + days)
   return dateKey(date)
+}
+
+/**
+ * The leaderboard on top of the Spend Tracker's Weekly and Monthly views ranks the weeks that view shows, picked by the
+ * view's own rules. As on the full leaderboard, paused clients count too, so for an older period the ranking can add up to
+ * a little more than the tiles under it, which only cover active clients.
+ */
+export function buildViewLeaderboard({ view, week, month, entries = [], ...rest }) {
+  const shown = view === 'monthly' ? spendInMonth(entries, month) : spendInPeriod(entries, { start: week, end: week })
+  return buildSpendLeaderboard({ ...rest, entries: shown, period: { start: '2000-01-01', end: '2999-12-31' } })
 }
 
 /** Calendar filters always stop at the last completed Sunday in Dubai. */
