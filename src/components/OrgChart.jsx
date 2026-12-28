@@ -1,6 +1,7 @@
 import { AlertTriangle, ChevronRight } from 'lucide-react'
 import { buildOrgChart, NO_CLIENT_SECTIONS } from '../lib/orgChart'
-import { initials, roleLabel } from '../lib/workforcePlanning'
+import { roleLabel } from '../lib/workforcePlanning'
+import PersonPhoto from './PersonPhoto'
 import '../pages/WorkforcePlanning.css'
 
 // Shared by Team Distribution (ops view, with the unassigned-clients check) and the
@@ -17,7 +18,7 @@ export default function OrgChart({ profiles, clients, showUnassigned = true }) {
             {section.people.map(({ profile, clients: assigned, isLead }) => (
               <article className={`org-person-card${isLead ? ' is-lead' : ''}`} key={profile.id}>
                 <div className="org-person-heading">
-                  <div className="planning-avatar">{initials(profile.full_name)}</div>
+                  <PersonPhoto name={profile.full_name} url={profile.avatar_url}/>
                   <div><strong>{profile.full_name}</strong><span>{roleLabel(profile.position || profile.role)}</span></div>
                   {isLead && <span className="org-lead-badge">Lead</span>}
                   <span className="org-count">{assigned.length}</span>

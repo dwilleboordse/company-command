@@ -6,6 +6,7 @@ import { useTheme } from '../contexts/ThemeContext'
 import HundredDayPlanReminder from './HundredDayPlanReminder'
 import { canUseCreativeLeadership } from '../lib/creativeLeadership'
 import { ACCESS_ROLE_LABELS } from '../lib/roleAccess'
+import { AVATAR_TYPES, saveAvatar } from '../lib/avatarPhoto'
 import { TEAM_DISTRIBUTION_PATH, TEAM_DISTRIBUTION_TITLE } from '../lib/teamDistribution'
 import { LayoutDashboard, Target, LogOut, Settings, TrendingUp, TrendingDown, Users, DollarSign, Menu, X, Trophy, Heart, UserCheck, Sun, Moon, ClipboardList, BarChart3, Compass, ShieldCheck, Network, BriefcaseBusiness, Sprout, Repeat, UserMinus, ShieldAlert, Clock, RefreshCw } from 'lucide-react'
 
@@ -19,6 +20,7 @@ export default function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [avatarUrl, setAvatarUrl] = useState(profile?.avatar_url||null)
+  const [photoError, setPhotoError] = useState('')
   const fileRef = useRef()
 
   useEffect(()=>{setSidebarOpen(false)},[location.pathname])
@@ -26,11 +28,11 @@ export default function Layout() {
   async function handleSignOut() { await signOut(); navigate('/login') }
   async function handleAvatarUpload(e) {
     const file=e.target.files[0]; if (!file||!profile) return
-    setUploading(true)
-    const path=`avatars/${profile.id}.${file.name.split('.').pop()}`
-    const {error}=await supabase.storage.from('avatars').upload(path,file,{upsert:true})
-    if (!error) { const {data}=supabase.storage.from('avatars').getPublicUrl(path); await supabase.from('profiles').update({avatar_url:data.publicUrl}).eq('id',profile.id); setAvatarUrl(data.publicUrl) }
-    setUploading(false)
+    e.target.value='' // so picking the same file again after an error counts as a change
+    setUploading(true); setPhotoError('')
+    try { setAvatarUrl(await saveAvatar(supabase,profile.id,file)) }
+    catch (error) { setPhotoError(error.message||'The photo was not saved. Try again.') }
+    finally { setUploading(false) }
   }
 
   const initials=profile?.full_name?.split(' ').map(n=>n[0]).join('').toUpperCase().slice(0,2)||'??'
@@ -126,7 +128,7 @@ export default function Layout() {
               }}/>
             </span>
           </button>
-                    <input ref={fileRef} type="file" accept="image/*" style={{display:'none'}} onChange={handleAvatarUpload}/>
+                    <input ref={fileRef} type="file" accept={AVATAR_TYPES.join(',')} style={{display:'none'}} onChange={handleAvatarUpload}/>
           <div className="user-chip" onClick={()=>fileRef.current?.click()}>
             <div className="user-avatar">{avatarUrl||profile?.avatar_url?<img src={avatarUrl||profile?.avatar_url} alt=""/>:initials}</div>
             <div className="user-info">
@@ -135,6 +137,7 @@ export default function Layout() {
             </div>
             <button className="sign-out-btn" onClick={e=>{e.stopPropagation();handleSignOut()}}><LogOut size={15}/></button>
           </div>
+          {photoError&&<div className="photo-error" role="alert">{photoError}</div>}
         </div>
       </aside>
       <main className="main-content"><HundredDayPlanReminder/><Outlet/></main>

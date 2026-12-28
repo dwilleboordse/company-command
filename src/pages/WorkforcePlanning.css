@@ -246,6 +246,8 @@
 .org-people-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
 .org-person-card { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-card); box-shadow: var(--shadow-xs); }
 .org-person-heading { display: flex; align-items: center; gap: 8px; }
+.org-person-heading .planning-avatar { width: 52px; height: 52px; overflow: hidden; font-size: 13px; }
+.org-person-heading .planning-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .org-person-heading > div:nth-child(2) { min-width: 0; flex: 1; }
 .org-person-heading strong, .org-person-heading span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .org-person-heading strong { font-size: 11px; }
