@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyChanges, callRenewals, cannotMake, changedSince, daysBetween, formatDay, groupClients, missedLast, momentText, onlyPart, openEntry, packageText, peopleOptions, savedText, teamText, typedCounts, wentThrough, whenText } from './renewals.js'
+import { applyChanges, callRenewals, cannotMake, changedSince, daysBetween, daysText, formatDay, groupClients, missedLast, momentText, onlyPart, openEntry, packageText, peopleOptions, savedText, teamText, typedCounts, wentThrough, whenText } from './renewals.js'
 
 const TYPES = [['static', 'Statics'], ['remix', 'Video remixes'], ['applovin', 'AppLovin videos'], ['ugc', 'UGC videos'], ['trybe', 'Trybe creators'], ['seeding', 'Seeding']].map(([key, label]) => ({ key, label }))
 
@@ -115,4 +115,17 @@ test('a confirmation whose answer got lost is recognised as one\'s own', () => {
 
 test('a moment is on the clock of the computer, with its day', () => {
   assert.equal(momentText(new Date(2026, 11, 24, 5, 7).toISOString()), '24 Dec 05:07')
+})
+
+test('a skipped renewal: with the done ones, by its next renewal, and in words', () => {
+  const c = (name, state, next) => ({ name, state, day: '2027-02-01', next })
+  const groups = groupClients([c('S', 'skipped', '2027-02-01'), c('D', 'done', '2027-01-30'), c('N', 'needs', '2027-02-01')])
+  assert.deepEqual(groups.map(g => [g.key, g.clients.map(x => x.name).join(' ')]), [['now', 'N'], ['confirmed', ''], ['later', ''], ['done', 'D S']])
+  assert.equal(daysText(['2027-02-01']), 'Mon 1 Feb')
+  assert.equal(daysText(['2027-02-01', '2027-03-01', '2027-04-01']), 'Mon 1 Feb, Mon 1 Mar and Thu 1 Apr')
+  assert.match(savedText({ by: 'Vanessa', at: '2027-01-25T06:12:00Z', asIs: true, skip: ['2027-02-01'] }), /^Skipped by Vanessa, 25 Jan \d\d:\d\d$/)
+  assert.match(savedText({ by: 'Vanessa', at: '2027-01-25T06:12:00Z', asIs: true, skip: null }), /^Confirmed by Vanessa/)
+  const now = { state: 'skipped', saved: { byId: 'v', at: 'x', skip: ['2027-02-01'] } }
+  assert.equal(wentThrough({ action: 'skip', code: 'offline', before: null, now, me: 'v' }), true)
+  assert.equal(wentThrough({ action: 'skip', code: 'offline', before: null, now, me: 'jhon' }), false)
 })

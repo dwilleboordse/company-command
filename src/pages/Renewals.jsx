@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase'
 import { useDialog } from '../lib/useDialog'
 import { useAuth } from '../contexts/AuthContext'
 import {
-  RENEWALS_API, ROLES, STATES, applyChanges, callRenewals, cannotMake, changedSince, formatDay, groupClients, missedLast, momentText, onlyPart, openEntry, packageText, peopleOptions, savedText, teamText, typedCounts, wentThrough, whenText,
+  RENEWALS_API, ROLES, STATES, applyChanges, callRenewals, cannotMake, changedSince, daysText, formatDay, groupClients, missedLast, momentText, onlyPart, openEntry, packageText, peopleOptions, savedText, teamText, typedCounts, wentThrough, whenText,
 } from '../lib/renewals'
 import './Renewals.css'
 
@@ -120,7 +120,7 @@ export default function Renewals() {
             <Stat label="To confirm" value={count('late', 'needs')} tone={count('late', 'needs') ? 'var(--amber)' : undefined}/>
             <Stat label="Of those late" value={count('late')} tone={count('late') ? 'var(--red)' : undefined}/>
             <Stat label="Confirmed, no tasks yet" value={count('confirmed')}/>
-            <Stat label="Done" value={count('done', 'none')} tone="var(--green)"/>
+            <Stat label="Done" value={count('done', 'none', 'skipped')} tone="var(--green)"/>
           </div>
           {groups.map(g => (g.clients.length > 0 || g.empty) && (
             <section key={g.key} style={{ marginBottom: 22 }}>
@@ -147,7 +147,8 @@ function Stat({ label, value, tone }) {
 
 function Row({ client: c, data, onOpen }) {
   const state = STATES[c.state]
-  const finished = c.state === 'done' || c.state === 'none'
+  const skipped = c.state === 'skipped'
+  const finished = c.state === 'done' || c.state === 'none' || skipped
   const batch = c.saved?.status === 'created' ? `${c.saved.batch}B, ${s(c.saved.total, 'task')}, made here` : c.batch ? `${c.batch.batch}B, ${c.batch.more ? 'more than ' : ''}${s(c.batch.tasks, 'task')}${c.batch.made ? `, made ${formatDay(c.batch.made)}` : ''}` : null
   const missed = missedLast(c)
   return (
@@ -158,13 +159,13 @@ function Row({ client: c, data, onOpen }) {
         {c.open && <span className="rnw-sub rnw-warn">Also confirmed for {formatDay(c.open.day)}, but that batch is not in ClickUp</span>}
         {missed && <span className="rnw-sub rnw-warn">No batch in ClickUp for the renewal of {formatDay(missed)}</span>}</span>
       <span>{formatDay((finished && c.next) || c.day)}<span className="rnw-sub">{finished && c.next && c.next !== c.day ? `next renewal ${whenText(c.next, data.today)}` : whenText(c.day, data.today)}</span></span>
-      <span>{finished && batch ? batch : packageText(shownAmounts(c), data.types)}<span className="rnw-sub">{teamText(shownTeam(c)) || (c.saved ? 'No CS or media buyer' : 'No CS or media buyer on Client Info')}</span></span>
+      <span>{skipped ? 'Tasks entered by hand' : finished && batch ? batch : packageText(shownAmounts(c), data.types)}<span className="rnw-sub">{teamText(shownTeam(c)) || (c.saved ? 'No CS or media buyer' : 'No CS or media buyer on Client Info')}</span></span>
       <span><span className={`badge ${state.tone}`}>{state.label}</span></span>
     </button>
   )
 }
 // What was confirmed counts once it is confirmed; until then what Client Info says.
-const readable = c => c.saved && !c.saved.broken
+const readable = c => c.saved && !c.saved.broken && !c.saved.skip
 const shownAmounts = c => (readable(c) ? c.saved.counts : c.amounts)
 const shownTeam = c => (readable(c) ? Object.fromEntries(Object.entries(c.saved.team).map(([role, p]) => [role, [p.name]])) : c.team)
 
@@ -177,7 +178,7 @@ function RenewalDialog({ client, askedDay, data, silent, patch, reload, onClose 
   const mine = base.day === client.day ? base.saved : null
   const theirs = (mine?.at ?? null) !== (client.saved?.at ?? null)
   const running = client.state === 'making' || client.state === 'stopped' || client.saved?.status === 'created'
-  const form = !running && client.state !== 'done' // somebody else can start the batch while this is open: then there is nothing left to save
+  const form = !running && client.state !== 'done' && client.state !== 'skipped' // somebody else can start the batch while this is open: then there is nothing left to save
   const close = useCallback(text => {
     if (!text && dirty && form && !window.confirm('Close without saving what you changed?')) return
     onClose(typeof text === 'string' ? text : '')
@@ -199,6 +200,7 @@ function RenewalDialog({ client, askedDay, data, silent, patch, reload, onClose 
           <button type="button" className="btn btn-ghost btn-icon" onClick={() => close()} disabled={Boolean(busy)} aria-label="Close"><X size={16}/></button>
         </div>
         {running ? <RunView client={client} silent={silent} patch={patch} reload={reload} busy={busy} setBusy={setBusy} onClose={onClose}/>
+          : client.state === 'skipped' ? <SkippedView client={client} patch={patch} reload={reload} busy={busy} setBusy={setBusy} onClose={onClose}/>
           : !form ? <DoneView client={client}/>
             : <PlanForm key={base.n} client={client} me={profile?.id} saved={mine} dirty={dirty} data={data} patch={patch} reload={reload} busy={busy} setBusy={setBusy} setDirty={setDirty} onSaved={onClose}
               notice={<>
@@ -222,6 +224,34 @@ function DoneView({ client }) {
     </div>
   )
 }
+
+/** Somebody skipped this renewal: which ones, who, and the way back. */
+function SkippedView({ client, patch, reload, busy, setBusy, onClose }) {
+  const [error, setError] = useState('')
+  const { saved } = client
+  async function undo() {
+    if (!window.confirm(`Undo this skip? ${client.name} will ask for a batch again for ${daysText(saved.skip)}.`)) return
+    setBusy('undo'); setError('')
+    const undone = (text, state) => { setBusy(''); patch(client.id, client.day, { saved: null, state }); reload(); onClose(text) }
+    try {
+      undone(`The skip of ${client.name} is undone.`, (await api({ body: { action: 'undo', client: client.id, day: client.day, seen: saved.at } })).state)
+    } catch (e) {
+      const now = await api({ query: `?client=${client.id}&day=${client.day}` }).catch(() => null)
+      if (wentThrough({ action: 'undo', code: e.code, now })) { undone(`The answer got lost, but the skip of ${client.name} is undone.`, now.state); return }
+      setError(e.message); setBusy(''); if (e.code !== 'login') reload()
+    }
+  }
+  return <>
+    <div className="rnw-scroll">
+      {error && <div className="rnw-box red" role="alert">{error}</div>}
+      <div className="rnw-box blue"><strong>{savedText(saved)}</strong>The tasks are entered in ClickUp by hand, so this page makes none. This covers {saved.skip.length === 1 ? 'the renewal' : 'the renewals'} of {daysText(saved.skip)}.</div>
+      {saved.note && <p className="rnw-hint">Note: {saved.note}</p>}
+      <p className="rnw-hint">{SLACK_GOES_ON}</p>
+    </div>
+    <div className="rnw-actions"><button type="button" className="btn btn-danger" onClick={undo} disabled={Boolean(busy)}>{busy === 'undo' ? 'Undoing...' : 'Undo skip'}</button></div>
+  </>
+}
+const SLACK_GOES_ON = 'The Slack reminders don\'t know about a skip. They still come until a new batch is in ClickUp.'
 
 const UNDO = 'Undo this confirmation? The amounts, the people and the note that were saved with it are deleted.'
 
@@ -281,6 +311,7 @@ function PlanForm({ client, me, saved, dirty, theirs, notice, data, patch, reloa
   const [sure, setSure] = useState(false) // asked "are you sure"
   const [ready, setReady] = useState(false) // and long enough ago that a double click can't have answered it
   const [tries, setTries] = useState(0)
+  const [skipping, setSkipping] = useState(0) // 0 = not asked, else how many renewals
   const id = useId()
   const first = useRef(true)
   const told = useRef(false)
@@ -317,6 +348,7 @@ function PlanForm({ client, me, saved, dirty, theirs, notice, data, patch, reloa
     return () => { off = true; clearTimeout(t) }
   }, [key, blocked, client.id, client.day, tries, reload])
 
+  const skipDays = client.skipDays ?? [client.day]
   const touch = () => { setDirty(true); setSure(false) }
   async function send(action, extra = {}) {
     if (action === 'undo' && !window.confirm(UNDO)) return
@@ -326,7 +358,8 @@ function PlanForm({ client, me, saved, dirty, theirs, notice, data, patch, reloa
       const out = await api({ body: { action, client: client.id, day: client.day, seen: saved?.at ?? null, ...(action === 'confirm' ? { counts, people: picks, anyway, note, hash: plan.hash } : {}), ...extra } }, create)
       setDirty(false); setBusy('')
       patch(client.id, client.day, { saved: out.saved, state: out.state })
-      if (!create) onSaved(action === 'undo' ? `The confirmation of ${client.name} is undone.` : `${client.name} is confirmed for ${formatDay(client.day)}.${out.saved.total ? ' No tasks are made yet.' : ''}`)
+      if (action === 'skip') onSaved(`${client.name} is skipped for ${daysText(out.saved.skip)}. No tasks are made.`)
+      else if (!create) onSaved(action === 'undo' ? `The confirmation of ${client.name} is undone.` : `${client.name} is confirmed for ${formatDay(client.day)}.${out.saved.total ? ' No tasks are made yet.' : ''}`)
     } catch (e) {
       if (e.plan) { setPlan(e.plan); setPlanKey(key) }
       // No answer doesn't mean it didn't start: look before anyone presses again.
@@ -334,7 +367,8 @@ function PlanForm({ client, me, saved, dirty, theirs, notice, data, patch, reloa
       if (now?.state) patch(client.id, client.day, { saved: now.saved, state: now.state })
       if (wentThrough({ action, code: e.code, before: saved, now, me })) {
         setDirty(false); setBusy('')
-        if (action === 'undo') onSaved(`The answer got lost, but the confirmation of ${client.name} is undone.`)
+        if (now.saved?.skip) onSaved(`The answer got lost, but ${client.name} is skipped for ${daysText(now.saved.skip)}.`)
+        else if (action === 'undo') onSaved(`The answer got lost, but the confirmation of ${client.name} is undone.`)
         else if (['confirmed', 'none'].includes(now.state)) onSaved(`The answer got lost, but ${client.name} is confirmed for ${formatDay(client.day)}.${now.saved.total ? ' No tasks are made yet.' : ''}`)
         return // else the tasks are being made, and the window shows how far that is
       }
@@ -407,12 +441,23 @@ function PlanForm({ client, me, saved, dirty, theirs, notice, data, patch, reloa
     </div>
     <div className="rnw-actions">
       {error && <div className="rnw-box red" role="alert" style={{ flex: '1 1 100%', margin: 0 }}>{error} {!current && !blocked && <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: 6 }} onClick={() => { setError(''); setTries(n => n + 1) }}>Try again</button>}</div>}
-      {sure ? <>
+      {skipping > 0 ? <>
+        <div className="rnw-why">
+          <p role="alert">No tasks are made. Use this when the team enters them in ClickUp by hand. {SLACK_GOES_ON}</p>
+          <label htmlFor={`${id}-skip`} style={{ marginTop: 8 }}>Skip</label>
+          <select id={`${id}-skip`} autoFocus value={skipping} onChange={e => setSkipping(Number(e.target.value))} disabled={Boolean(busy)}>
+            {skipDays.map((d, i) => <option key={d} value={i + 1}>{i ? `${i + 1} renewals: ` : 'Only '}{daysText(skipDays.slice(0, i + 1))}</option>)}
+          </select>
+        </div>
+        <button type="button" className="btn btn-ghost" onClick={() => setSkipping(0)} disabled={Boolean(busy)}>Back</button>
+        <button type="button" className="btn btn-primary" onClick={() => send('skip', { renewals: skipping, note })} disabled={Boolean(busy) || theirs || !data.ready}>{busy === 'skip' ? 'Skipping...' : 'Skip'}</button>
+      </> : sure ? <>
         <p className="rnw-why" role="alert">This makes {s(plan.tasks, 'task')} on the Ads Board and {plan.clientTasks} in the client folder. The people on them get ClickUp notifications, and this page can&apos;t take the tasks back.</p>
         <button type="button" autoFocus className="btn btn-ghost" onClick={() => setSure(false)} disabled={Boolean(busy)}>Back</button>{/* the question took the place of the button that had the focus */}
         <button type="button" className="btn btn-primary" onClick={() => send('confirm', { create: true })} disabled={!canSave || !ready}>{busy === 'create' ? 'Starting...' : `Yes, make ${s(plan.tasks, 'task')}`}</button>
       </> : <>
         <p className="rnw-why">{plan && !nothing ? why : ''}</p>
+        {!saved && <button type="button" className="btn btn-ghost" onClick={() => setSkipping(1)} disabled={Boolean(busy) || theirs || !data.ready}>Skip</button>}
         {saved && <button type="button" className="btn btn-danger" onClick={() => send('undo')} disabled={Boolean(busy) || theirs}>{busy === 'undo' ? 'Undoing...' : 'Undo confirmation'}</button>}
         <button type="button" className={`btn ${why || nothing ? 'btn-primary' : 'btn-ghost'}`} onClick={() => send('confirm')} disabled={!canSave}>{busy === 'confirm' ? 'Saving...' : saved ? 'Save changes' : why || nothing ? 'Confirm' : 'Only confirm'}</button>
         {!why && !nothing && <button type="button" ref={makeButton} className="btn btn-primary" onClick={() => setSure(true)} disabled={!canSave}>Confirm and make the tasks</button>}

@@ -21,19 +21,20 @@ export const STATES = {
   later: { label: 'Coming up', tone: 'gray' },
   done: { label: 'In ClickUp', tone: 'green' },
   none: { label: 'No creatives', tone: 'green' }, // confirmed as media buying only: nothing to make
+  skipped: { label: 'Skipped', tone: 'gray' }, // the team enters the tasks in ClickUp by hand
 }
 
 export const SECTIONS = [
   { key: 'now', title: 'Confirm now', empty: 'Nothing to confirm right now.', states: ['stopped', 'making', 'late', 'needs'] },
   { key: 'confirmed', title: 'Confirmed, tasks not made yet', empty: '', states: ['confirmed'] },
   { key: 'later', title: 'Coming up', empty: '', states: ['later'] },
-  { key: 'done', title: 'Done for this renewal', empty: '', states: ['done', 'none'] },
+  { key: 'done', title: 'Done for this renewal', empty: '', states: ['done', 'none', 'skipped'] },
 ]
 
 /** The clients per section, soonest renewal first; finished ones by what comes next. */
 export function groupClients(clients) {
   const order = { stopped: 0, making: 1, late: 2, needs: 3 }
-  const by = (c) => [order[c.state] ?? 9, ['done', 'none'].includes(c.state) ? c.next : c.day, c.name]
+  const by = (c) => [order[c.state] ?? 9, ['done', 'none', 'skipped'].includes(c.state) ? c.next : c.day, c.name]
   const compare = (a, b) => { const [x, y] = [by(a), by(b)]; for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1; return 0 }
   return SECTIONS.map(s => ({ ...s, clients: clients.filter(c => s.states.includes(c.state)).sort(compare) }))
 }
@@ -113,9 +114,13 @@ export function momentText(moment) {
   return `${d.getDate()} ${MONTHS[d.getMonth()]} ${two(d.getHours())}:${two(d.getMinutes())}`
 }
 
-/** "Confirmed by Vanessa, 24 Dec 14:05, as it is" */
+/** "Mon 1 Feb and Mon 1 Mar" */
+export const daysText = days => andList(days.map(d => formatDay(d)))
+
+/** "Confirmed by Vanessa, 24 Dec 14:05, as it is", "Skipped by Vanessa, 25 Jan 10:12" */
 export function savedText(saved) {
   if (!saved) return ''
+  if (saved.skip) return `Skipped by ${saved.by || 'someone who left'}, ${momentText(saved.at)}`
   return `Confirmed by ${saved.by || 'someone who left'}, ${momentText(saved.at)}, ${saved.asIs ? 'as it is' : 'package changed'}`
 }
 
